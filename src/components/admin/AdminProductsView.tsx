@@ -142,8 +142,8 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
     setEditingProduct(null);
   };
 
-  const handleUploadProductFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !editingProduct) return;
+  const handleUploadProductFiles = async (candidates: File[]) => {
+    if (candidates.length === 0 || !editingProduct) return;
     if (uploadingRef.current) return;
 
     const currentSnapshot = editingProduct;
@@ -153,7 +153,6 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
       return;
     }
 
-    const candidates = Array.from(files);
     const uniqueBatch: File[] = [];
     const skippedDuplicates: string[] = [];
     const seenInBatch = new Set<string>();
@@ -193,13 +192,21 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
       for (let i = 0; i < batch.length; i++) {
         const file = batch[i];
         const fingerprint = `${file.name}:${file.size}:${file.lastModified}`;
-        setUploadProgress(`Uploading ${i + 1} of ${batch.length}: ${file.name}...`);
+        setUploadProgress(`Preparing ${i + 1} of ${batch.length}: ${file.name}...`);
         try {
-          const asset = await uploadMediaAsset(file, {
-            label: currentSnapshot.name || file.name,
-            category: 'product',
-            brand: currentSnapshot.brand,
-          });
+          const asset = await uploadMediaAsset(
+            file,
+            {
+              label: currentSnapshot.name || file.name,
+              category: 'product',
+              brand: currentSnapshot.brand,
+            },
+            (pct, label) => {
+              setUploadProgress(
+                `[${i + 1}/${batch.length}] ${label || `Uploading ${file.name}... ${pct}%`}`
+              );
+            }
+          );
           if (!runningImages.includes(asset.url)) {
             runningImages = [...runningImages, asset.url].slice(0, 10);
           }
@@ -678,14 +685,15 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
                     <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photos'}</span>
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept="image/jpeg,image/png,image/webp,image/*"
                       multiple
                       disabled={uploadingPhoto || editingProduct.images.length >= 10}
                       onChange={(e) => {
-                        const selected = e.target.files;
-                        void handleUploadProductFiles(selected).finally(() => {
-                          e.target.value = '';
-                        });
+                        const snapshot = Array.from(e.target.files || []);
+                        e.target.value = '';
+                        if (snapshot.length > 0) {
+                          void handleUploadProductFiles(snapshot);
+                        }
                       }}
                       className="hidden"
                     />

@@ -236,7 +236,7 @@ export function AdminSettingsView({ notify, setError }: AdminViewProps) {
                 Authorized Administrator Accounts (Equal Permissions)
               </h2>
               <p className="text-xs text-zinc-400 mt-1">
-                Only these two verified Google accounts can sign in and edit website content, products, media, and settings.
+                Only these three verified Google accounts can sign in and edit website content, products, media, and settings.
               </p>
             </div>
 

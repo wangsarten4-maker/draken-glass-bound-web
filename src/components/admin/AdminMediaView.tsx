@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Copy, ImagePlus, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { MediaAsset } from '../../types/store';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import {
   ADMIN_CARD_CLASS,
   ADMIN_INPUT_CLASS,
@@ -31,6 +32,7 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -44,8 +46,8 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
     [mediaAssets, filterCat, filterBrand]
   );
 
-  const handleSelectFile = (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  const handleSelectFile = (files: File[]) => {
+    if (files.length === 0) return;
     const f = files[0];
     setError(null);
     const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -65,21 +67,27 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
   const handleUploadSave = async () => {
     if (!pendingFile || uploading) return;
     setUploading(true);
+    setProgressLabel('Preparing upload...');
     setError(null);
     try {
-      await uploadMediaAsset(pendingFile, {
-        label: uploadLabel.trim() || pendingFile.name,
-        category: uploadCategory,
-        brand: uploadBrand,
-      });
+      await uploadMediaAsset(
+        pendingFile,
+        {
+          label: uploadLabel.trim() || pendingFile.name,
+          category: uploadCategory,
+          brand: uploadBrand,
+        },
+        (pct, label) => setProgressLabel(label || `Uploading ${pct}%...`)
+      );
       setPendingFile(null);
       setPendingPreview(null);
       setUploadLabel('');
-      notify('Photo uploaded permanently to server media library.');
+      notify('Photo uploaded permanently to media library.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
       setUploading(false);
+      setProgressLabel(null);
     }
   };
 
@@ -165,11 +173,14 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
                 <span>{pendingFile ? 'Change File' : 'Choose Image'}</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/jpeg,image/png,image/webp,image/*"
                   disabled={uploading}
                   onChange={(e) => {
-                    handleSelectFile(e.target.files);
+                    const snapshot = Array.from(e.target.files || []);
                     e.target.value = '';
+                    if (snapshot.length > 0) {
+                      handleSelectFile(snapshot);
+                    }
                   }}
                   className="hidden"
                 />
@@ -182,7 +193,7 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
                   onClick={() => void handleUploadSave()}
                   className={ADMIN_PRIMARY_BTN}
                 >
-                  {uploading ? 'Uploading...' : 'Save Photo Permanently'}
+                  {uploading ? progressLabel || 'Uploading...' : 'Save Photo Permanently'}
                 </button>
               )}
             </div>
@@ -231,7 +242,7 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
             <div key={asset.id} className={`${ADMIN_CARD_CLASS} overflow-hidden flex flex-col`}>
               <div className="aspect-[4/3] bg-black border-b border-white/10 overflow-hidden">
                 <img
-                  src={asset.url}
+                  src={resolveAssetUrl(asset.url)}
                   alt={asset.altText || asset.label}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"

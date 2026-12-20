@@ -32,7 +32,8 @@ service cloud.firestore {
         && request.auth.token.email is string
         && request.auth.token.email in [
           'wangsarten4@gmail.com',
-          'sonamzangmu43@gmail.com'
+          'sonamzangmu43@gmail.com',
+          'tenzinwang326@gmail.com'
         ];
     }
 
@@ -253,7 +254,7 @@ service cloud.firestore {
       return data.keys().hasAll(['email', 'role', 'createdAt'])
         && data.keys().hasOnly(['email', 'role', 'createdAt'])
         && data.email is string
-        && data.email in ['wangsarten4@gmail.com', 'sonamzangmu43@gmail.com']
+        && data.email in ['wangsarten4@gmail.com', 'sonamzangmu43@gmail.com', 'tenzinwang326@gmail.com']
         && data.role is string && data.role == 'admin'
         && data.createdAt is timestamp;
     }

@@ -32,7 +32,7 @@ export function AdminActivityLogView() {
           <p className="text-[11px] uppercase tracking-[0.22em] text-[#c9a24d]">Audit Trail</p>
           <h1 className="font-luxury text-3xl sm:text-4xl text-white mt-1">Activity Log</h1>
           <p className="text-xs text-zinc-400 mt-1.5">
-            Permanent append-only history of changes made by the two authorized administrators.
+            Permanent append-only history of changes made by the three authorized administrators.
           </p>
         </div>
 

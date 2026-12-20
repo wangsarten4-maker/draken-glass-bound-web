@@ -7,6 +7,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 export const ALLOWED_ADMIN_EMAILS = [
   'wangsarten4@gmail.com',
   'sonamzangmu43@gmail.com',
+  'tenzinwang326@gmail.com',
 ] as const;
 
 export const ADMIN_EMAIL = ALLOWED_ADMIN_EMAILS[0];

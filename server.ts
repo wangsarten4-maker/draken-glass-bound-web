@@ -15,7 +15,62 @@ const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const ALLOWED_ADMIN_EMAILS: readonly string[] = [
   'wangsarten4@gmail.com',
   'sonamzangmu43@gmail.com',
+  'tenzinwang326@gmail.com',
 ];
+
+function getNormalizedOrigin(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    return new URL(rawUrl.trim()).origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedCorsOrigin(origin: string): boolean {
+  const normalized = origin.trim().toLowerCase();
+  const appOrigin = getNormalizedOrigin(process.env.APP_URL);
+  if (appOrigin && normalized === appOrigin) return true;
+
+  const extraOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((entry) => getNormalizedOrigin(entry))
+    .filter((entry): entry is string => Boolean(entry));
+  if (extraOrigins.includes(normalized)) return true;
+
+  return (
+    /^https:\/\/[a-z0-9-]+\.github\.io$/.test(normalized) ||
+    /^https:\/\/[a-z0-9-]+\.run\.app$/.test(normalized) ||
+    /^http:\/\/localhost(:[0-9]+)?$/.test(normalized) ||
+    /^http:\/\/127\.0\.0\.1(:[0-9]+)?$/.test(normalized)
+  );
+}
+
+function getImageKitConfig() {
+  const publicKey = (process.env.IMAGEKIT_PUBLIC_KEY || '').trim();
+  const privateKey = (process.env.IMAGEKIT_PRIVATE_KEY || '').trim();
+  const urlEndpoint = (process.env.IMAGEKIT_URL_ENDPOINT || '').trim().replace(/\/+$/, '');
+  const missing: string[] = [];
+  if (!publicKey) missing.push('IMAGEKIT_PUBLIC_KEY');
+  if (!privateKey) missing.push('IMAGEKIT_PRIVATE_KEY');
+  if (!urlEndpoint) missing.push('IMAGEKIT_URL_ENDPOINT');
+  return { publicKey, privateKey, urlEndpoint, missing, configured: missing.length === 0 };
+}
+
+function sendMethodNotAllowed(
+  req: express.Request,
+  res: express.Response,
+  allowedMethods: string[]
+) {
+  res.setHeader('Allow', allowedMethods.join(', '));
+  res.status(405).json({
+    error: `HTTP 405 Method Not Allowed: ${req.method} is not supported on ${req.path}. Allowed methods: ${allowedMethods.join(', ')}.`,
+    code: 'METHOD_NOT_ALLOWED',
+    method: req.method,
+    path: req.path,
+    allowedMethods,
+  });
+}
 
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -112,8 +167,117 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && isAllowedCorsOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept');
+      res.setHeader('Access-Control-Max-Age', '600');
+    }
+    if (req.method === 'OPTIONS') {
+      if (origin && !isAllowedCorsOrigin(origin)) {
+        res.status(403).json({
+          error: `CORS origin not allowed: ${origin}`,
+          code: 'CORS_ORIGIN_DENIED',
+        });
+        return;
+      }
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    const ik = getImageKitConfig();
+    res.json({ ok: true, imagekitConfigured: ik.configured });
+  });
+
+  app.get('/api/imagekit-auth', async (req, res) => {
+    const authCheck = await verifyAdminRequest(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ error: authCheck.message });
+      return;
+    }
+
+    const ik = getImageKitConfig();
+    if (!ik.configured) {
+      res.status(503).json({
+        error: `ImageKit is not configured on the server. Missing environment variable(s): ${ik.missing.join(', ')}.`,
+        code: 'IMAGEKIT_NOT_CONFIGURED',
+        missing: ik.missing,
+      });
+      return;
+    }
+
+    const token = crypto.randomUUID();
+    const expire = Math.floor(Date.now() / 1000) + 600;
+    const signature = crypto
+      .createHmac('sha1', ik.privateKey)
+      .update(token + expire)
+      .digest('hex');
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      token,
+      expire,
+      signature,
+      publicKey: ik.publicKey,
+      urlEndpoint: ik.urlEndpoint,
+    });
+  });
+
+  app.all('/api/imagekit-auth', (req, res) => {
+    sendMethodNotAllowed(req, res, ['GET', 'OPTIONS']);
+  });
+
+  app.delete('/api/imagekit-file/:fileId', async (req, res) => {
+    const authCheck = await verifyAdminRequest(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ error: authCheck.message });
+      return;
+    }
+
+    const fileId = req.params.fileId;
+    if (!/^[A-Za-z0-9_-]{6,128}$/.test(fileId)) {
+      res.status(400).json({ error: 'Invalid ImageKit file ID.' });
+      return;
+    }
+
+    const ik = getImageKitConfig();
+    if (!ik.privateKey) {
+      res.status(503).json({
+        error: 'ImageKit is not configured on the server. Missing IMAGEKIT_PRIVATE_KEY.',
+        code: 'IMAGEKIT_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    try {
+      const basicAuth = Buffer.from(`${ik.privateKey}:`).toString('base64');
+      const ikRes = await fetch(`https://api.imagekit.io/v1/files/${encodeURIComponent(fileId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Basic ${basicAuth}` },
+      });
+      if (ikRes.status === 200 || ikRes.status === 204 || ikRes.status === 404) {
+        res.status(200).json({ ok: true, deleted: ikRes.status !== 404 });
+        return;
+      }
+      const errBody = (await ikRes.json().catch(() => ({}))) as { message?: string };
+      res.status(ikRes.status).json({
+        error: errBody.message || `ImageKit failed to delete file (HTTP ${ikRes.status}).`,
+      });
+    } catch (err: unknown) {
+      const errObj = err as { message?: string };
+      console.error('[imagekit-delete] Error:', errObj?.message || err);
+      res.status(502).json({ error: 'Unable to reach ImageKit API to delete file.' });
+    }
+  });
+
+  app.all('/api/imagekit-file/:fileId', (req, res) => {
+    sendMethodNotAllowed(req, res, ['DELETE', 'OPTIONS']);
   });
 
   const ALLOWED_CHAT_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
@@ -279,6 +443,10 @@ async function startServer() {
     });
   });
 
+  app.all('/api/upload', (req, res) => {
+    sendMethodNotAllowed(req, res, ['POST', 'OPTIONS']);
+  });
+
   const reviewUploadBuckets = new Map<string, { count: number; resetAt: number }>();
   const REVIEW_UPLOAD_WINDOW_MS = 15 * 60 * 1000;
   const REVIEW_UPLOAD_MAX_PER_WINDOW = 6;
@@ -337,6 +505,10 @@ async function startServer() {
     });
   });
 
+  app.all('/api/review-upload', (req, res) => {
+    sendMethodNotAllowed(req, res, ['POST', 'OPTIONS']);
+  });
+
   app.get('/api/media', async (req, res) => {
     const authCheck = await verifyAdminRequest(req);
     if (!authCheck.ok) {
@@ -370,6 +542,10 @@ async function startServer() {
     }
   });
 
+  app.all('/api/media', (req, res) => {
+    sendMethodNotAllowed(req, res, ['GET', 'OPTIONS']);
+  });
+
   app.delete('/api/media/:filename', async (req, res) => {
     const authCheck = await verifyAdminRequest(req);
     if (!authCheck.ok) {
@@ -399,6 +575,10 @@ async function startServer() {
     }
   });
 
+  app.all('/api/media/:filename', (req, res) => {
+    sendMethodNotAllowed(req, res, ['DELETE', 'OPTIONS']);
+  });
+
   app.get('/api/uploads/:filename', async (req, res) => {
     const rawName = req.params.filename;
     if (!/^[a-f0-9-]+\.(jpg|png|webp)$/.test(rawName)) {
@@ -418,8 +598,13 @@ async function startServer() {
     const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
     res.setHeader('Content-Type', mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(targetPath);
+  });
+
+  app.all('/api/uploads/:filename', (req, res) => {
+    sendMethodNotAllowed(req, res, ['GET', 'OPTIONS']);
   });
 
   // Ensure API body-parser errors (e.g. 413 Payload Too Large) return JSON instead of HTML.

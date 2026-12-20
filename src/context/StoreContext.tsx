@@ -25,9 +25,7 @@ import {
 } from 'firebase/firestore';
 import {
   deleteObject,
-  getDownloadURL,
   ref as storageRef,
-  uploadBytesResumable,
 } from 'firebase/storage';
 import {
   ALLOWED_ADMIN_EMAILS,
@@ -71,6 +69,7 @@ import {
   SiteConfig,
   SiteRevision,
 } from '../types/store';
+import { resolveApiUrl } from '../utils/assetUrl';
 import {
   UnifiedDesignCollection,
   buildUnifiedCollections,
@@ -199,7 +198,8 @@ interface StoreContextValue {
   uploadImageFile: (file: File) => Promise<string>;
   uploadMediaAsset: (
     file: File,
-    meta?: { label?: string; category?: MediaAsset['category']; brand?: MediaAsset['brand']; altText?: string }
+    meta?: { label?: string; category?: MediaAsset['category']; brand?: MediaAsset['brand']; altText?: string },
+    onProgress?: (pct: number, label: string) => void
   ) => Promise<MediaAsset>;
   updateMediaAssetMeta: (
     mediaId: string,
@@ -320,8 +320,52 @@ function setMetaTag(selector: string, attribute: 'name' | 'property', key: strin
 }
 
 const ALLOWED_UPLOAD_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-const MAX_RAW_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_RAW_UPLOAD_BYTES = 25 * 1024 * 1024;
 const TARGET_ENCODED_BYTES = 3.2 * 1024 * 1024;
+const IMAGEKIT_UPLOAD_URL = 'https://upload.imagekit.io/api/v1/files/upload';
+
+class ImageKitNotConfiguredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ImageKitNotConfiguredError';
+  }
+}
+
+interface ImageKitAuthPayload {
+  token: string;
+  expire: number;
+  signature: string;
+  publicKey: string;
+  urlEndpoint: string;
+}
+
+function buildStaticHost405Message(method: string, url: string): string {
+  return `HTTP 405 Method Not Allowed on ${method} ${url}. Static hosts (like GitHub Pages) cannot run backend API routes. Set VITE_API_BASE_URL to your deployed Express backend URL and redeploy, or open the Admin Dashboard from the live server app URL.`;
+}
+
+function sanitizeImageKitFileName(name: string, mime: 'image/jpeg' | 'image/png' | 'image/webp'): string {
+  const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+  const base = (name || 'upload')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  return `${base || 'upload'}.${ext}`;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
+  if (!match) {
+    throw new Error('Failed to convert compressed image for upload.');
+  }
+  const mime = match[1];
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
 
 function resolveUploadImageMime(file: File): 'image/jpeg' | 'image/png' | 'image/webp' | null {
   const rawType = (file.type || '').toLowerCase();
@@ -1230,7 +1274,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const normalized = email.trim().toLowerCase();
       if (!(ALLOWED_ADMIN_EMAILS as readonly string[]).includes(normalized)) {
         throw new Error(
-          `Only the two authorized administrator emails (${ALLOWED_ADMIN_EMAILS.join(', ')}) are permitted.`
+          `Only the authorized administrator emails (${ALLOWED_ADMIN_EMAILS.join(', ')}) are permitted.`
         );
       }
       const safeUid = uid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -1715,14 +1759,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       reader.onerror = () => reject(new Error('Could not read photo file.'));
       reader.readAsDataURL(file);
     });
-    const res = await fetch('/api/review-upload', {
+    const reviewUploadUrl = resolveApiUrl('/api/review-upload');
+    const res = await fetch(reviewUploadUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dataUrl }),
     });
+    if (res.status === 405) {
+      throw new Error(buildStaticHost405Message('POST', reviewUploadUrl));
+    }
     const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
     if (!res.ok || !json.url) {
-      throw new Error(json.error || 'Photo upload failed.');
+      throw new Error(json.error || `Photo upload failed (HTTP ${res.status}).`);
     }
     return json.url;
   }, []);
@@ -1993,130 +2041,279 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [refreshCatalog]
   );
 
-  // --- Persistent Media Upload & Library ---
-  const uploadToBackend = useCallback(async (file: File): Promise<UploadedFileResult> => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
-      throw new Error('Please sign in as Admin before uploading photos.');
-    }
+  // --- Persistent Media Upload & Library (ImageKit + Server Fallback) ---
+  const uploadToBackend = useCallback(
+    async (
+      file: File,
+      onProgress?: (pct: number, label: string) => void
+    ): Promise<UploadedFileResult> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Please sign in as Admin before uploading photos.');
+      }
 
-    const dataUrl = await compressImageToDataUrl(file);
+      onProgress?.(10, `Optimizing ${file.name}...`);
+      const dataUrl = await compressImageToDataUrl(file);
+      const uploadUrl = resolveApiUrl('/api/upload');
 
-    const postOnce = async (forceRefreshToken: boolean) => {
-      const idToken = await currentUser.getIdToken(forceRefreshToken);
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 30000);
-      try {
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({ dataUrl }),
-          signal: controller.signal,
-        });
-        const rawText = await res.text();
-        let json: Partial<UploadedFileResult> & { error?: string } = {};
-        if (rawText) {
-          try {
-            json = JSON.parse(rawText) as Partial<UploadedFileResult> & { error?: string };
-          } catch {
-            if (!res.ok) {
+      const postOnce = async (forceRefreshToken: boolean) => {
+        const idToken = await currentUser.getIdToken(forceRefreshToken);
+        onProgress?.(35, `Uploading ${file.name} to server...`);
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+        try {
+          const res = await fetch(uploadUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ dataUrl }),
+            signal: controller.signal,
+          });
+          const rawText = await res.text();
+          let json: Partial<UploadedFileResult> & { error?: string } = {};
+          if (rawText) {
+            try {
+              json = JSON.parse(rawText) as Partial<UploadedFileResult> & { error?: string };
+            } catch {
+              if (res.status === 405) {
+                throw new Error(buildStaticHost405Message('POST', uploadUrl));
+              }
               if (res.status === 404) {
                 throw new Error(
-                  'Upload server endpoint (/api/upload) was not found. Make sure you are using the running app preview rather than a static host.'
+                  `HTTP 404 Not Found on POST ${uploadUrl}. Backend upload route is unavailable on this host.`
                 );
               }
               if (res.status === 413) {
-                throw new Error('Image payload is too large for the server. Please upload a photo under 4 MB.');
+                throw new Error('Image payload is too large for the server (HTTP 413). Please upload a photo under 4 MB.');
               }
-              throw new Error(`Upload server returned an unexpected response (HTTP ${res.status}).`);
+              throw new Error(`Upload server returned a non-JSON response (HTTP ${res.status}) from POST ${uploadUrl}.`);
             }
-            throw new Error('Upload server returned an invalid response.');
           }
+          return { res, json };
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            throw new Error('Upload timed out after 35 seconds. Please check your connection and retry.');
+          }
+          throw err;
+        } finally {
+          window.clearTimeout(timeoutId);
         }
-        return { res, json };
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') {
-          throw new Error('Upload timed out after 30 seconds. Please check your connection and retry.');
-        }
-        throw err;
-      } finally {
-        window.clearTimeout(timeoutId);
+      };
+
+      let { res, json } = await postOnce(false);
+      if (res.status === 401) {
+        ({ res, json } = await postOnce(true));
       }
-    };
 
-    let { res, json } = await postOnce(false);
-    if (res.status === 401) {
-      // Retry once with a force-refreshed Firebase ID token in case the cached token just expired.
-      ({ res, json } = await postOnce(true));
-    }
+      if (res.status === 405) {
+        throw new Error(json.error || buildStaticHost405Message('POST', uploadUrl));
+      }
+      if (!res.ok || !json.url) {
+        throw new Error(json.error || `Image upload failed (HTTP ${res.status}) on POST ${uploadUrl}.`);
+      }
 
-    if (!res.ok || !json.url) {
-      throw new Error(json.error || `Image upload failed (HTTP ${res.status}).`);
-    }
+      onProgress?.(100, 'Upload complete');
+      const fallbackName = json.url.split('/').pop() || 'upload.jpg';
+      return {
+        filename: json.filename || fallbackName,
+        url: json.url,
+        mimeType: json.mimeType || resolveUploadImageMime(file) || 'image/jpeg',
+        sizeBytes: json.sizeBytes ?? file.size,
+      };
+    },
+    []
+  );
 
-    const fallbackName = json.url.split('/').pop() || 'upload.jpg';
-    return {
-      filename: json.filename || fallbackName,
-      url: json.url,
-      mimeType: json.mimeType || file.type || 'image/jpeg',
-      sizeBytes: json.sizeBytes ?? file.size,
-    };
-  }, []);
+  const uploadToImageKit = useCallback(
+    async (
+      file: File,
+      folder: string,
+      onProgress?: (pct: number, label: string) => void
+    ): Promise<UploadedFileResult> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Please sign in as Admin before uploading photos.');
+      }
 
-  const uploadToFirebaseStorage = useCallback(async (file: File): Promise<UploadedFileResult> => {
-    const extRaw = file.name.split('.').pop()?.toLowerCase() || '';
-    const ext = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(extRaw)
-      ? extRaw === 'jpeg'
-        ? 'jpg'
-        : extRaw
-      : file.type === 'image/png'
-        ? 'png'
-        : file.type === 'image/webp'
-          ? 'webp'
-          : 'jpg';
-    const uniqueName = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${ext}`;
-    const objectRef = storageRef(storage, `uploads/${uniqueName}`);
-    const contentType = file.type && file.type.startsWith('image/') ? file.type : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+      const detectedMime = resolveUploadImageMime(file);
+      if (!detectedMime) {
+        throw new Error(`Unsupported image type for "${file.name}". Please choose a JPG, PNG, or WebP image.`);
+      }
+      if (file.size <= 0) {
+        throw new Error(`Selected image "${file.name}" is empty.`);
+      }
+      if (file.size > MAX_RAW_UPLOAD_BYTES) {
+        throw new Error(`"${file.name}" is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 25 MB.`);
+      }
 
-    const url = await new Promise<string>((resolve, reject) => {
-      const task = uploadBytesResumable(objectRef, file, { contentType });
-      const timeoutId = window.setTimeout(() => {
+      const authUrl = resolveApiUrl('/api/imagekit-auth');
+      onProgress?.(5, 'Requesting secure upload signature...');
+
+      const fetchAuthOnce = async (forceRefreshToken: boolean) => {
+        const idToken = await currentUser.getIdToken(forceRefreshToken);
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 15000);
         try {
-          task.cancel();
-        } catch {
-          // ignore
-        }
-        reject(new Error('Storage upload timed out.'));
-      }, 25000);
-      task.on(
-        'state_changed',
-        undefined,
-        (err) => {
-          window.clearTimeout(timeoutId);
-          reject(err);
-        },
-        async () => {
-          window.clearTimeout(timeoutId);
-          try {
-            const downloadUrl = await getDownloadURL(task.snapshot.ref);
-            resolve(downloadUrl);
-          } catch (err) {
-            reject(err);
+          const res = await fetch(authUrl, {
+            method: 'GET',
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            signal: controller.signal,
+          });
+          const rawText = await res.text();
+          let json: Partial<ImageKitAuthPayload> & { error?: string; code?: string } = {};
+          if (rawText) {
+            try {
+              json = JSON.parse(rawText) as Partial<ImageKitAuthPayload> & { error?: string; code?: string };
+            } catch {
+              if (res.status === 405) {
+                throw new Error(buildStaticHost405Message('GET', authUrl));
+              }
+              if (res.status === 404) {
+                throw new Error(
+                  `HTTP 404 Not Found on GET ${authUrl}. ImageKit auth endpoint is not deployed at this origin.`
+                );
+              }
+              throw new Error(`Auth endpoint GET ${authUrl} returned HTTP ${res.status} with non-JSON output.`);
+            }
           }
+          return { res, json };
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            throw new Error(`Timed out waiting for ImageKit auth endpoint (GET ${authUrl}).`);
+          }
+          throw err;
+        } finally {
+          window.clearTimeout(timeoutId);
         }
-      );
-    });
+      };
 
-    return {
-      filename: `uploads/${uniqueName}`,
-      url,
-      mimeType: contentType,
-      sizeBytes: file.size,
-    };
-  }, []);
+      let { res: authRes, json: authJson } = await fetchAuthOnce(false);
+      if (authRes.status === 401) {
+        ({ res: authRes, json: authJson } = await fetchAuthOnce(true));
+      }
+
+      if (authRes.status === 405) {
+        throw new Error(authJson.error || buildStaticHost405Message('GET', authUrl));
+      }
+      if (authRes.status === 503 && authJson.code === 'IMAGEKIT_NOT_CONFIGURED') {
+        throw new ImageKitNotConfiguredError(
+          authJson.error || 'ImageKit is not configured on the server.'
+        );
+      }
+      if (
+        !authRes.ok ||
+        !authJson.token ||
+        !authJson.signature ||
+        !authJson.expire ||
+        !authJson.publicKey
+      ) {
+        throw new Error(
+          authJson.error || `ImageKit auth failed (HTTP ${authRes.status}) on GET ${authUrl}.`
+        );
+      }
+
+      let uploadPayload: Blob = file;
+      let uploadMime = detectedMime;
+      if (file.size > 4 * 1024 * 1024) {
+        onProgress?.(12, `Optimizing large photo ${file.name}...`);
+        const compressedDataUrl = await compressImageToDataUrl(file);
+        uploadPayload = dataUrlToBlob(compressedDataUrl);
+        if (
+          uploadPayload.type === 'image/jpeg' ||
+          uploadPayload.type === 'image/png' ||
+          uploadPayload.type === 'image/webp'
+        ) {
+          uploadMime = uploadPayload.type;
+        }
+      }
+
+      const safeFileName = sanitizeImageKitFileName(file.name, uploadMime);
+      const formData = new FormData();
+      formData.append('file', uploadPayload, safeFileName);
+      formData.append('fileName', safeFileName);
+      formData.append('publicKey', authJson.publicKey);
+      formData.append('signature', authJson.signature);
+      formData.append('expire', String(authJson.expire));
+      formData.append('token', authJson.token);
+      formData.append('useUniqueFileName', 'true');
+      formData.append('folder', folder);
+
+      onProgress?.(18, `Uploading ${file.name} to ImageKit...`);
+
+      const ikResult = await new Promise<{
+        url?: string;
+        fileId?: string;
+        name?: string;
+        size?: number;
+        fileType?: string;
+      }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', IMAGEKIT_UPLOAD_URL, true);
+        xhr.timeout = 60000;
+        xhr.setRequestHeader('Accept', 'application/json');
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && evt.total > 0) {
+            const pct = Math.min(96, Math.max(18, Math.round(18 + (evt.loaded / evt.total) * 78)));
+            onProgress?.(pct, `Uploading ${file.name}... ${pct}%`);
+          }
+        };
+
+        xhr.onerror = () => {
+          reject(new Error(`Network error uploading to ImageKit (${IMAGEKIT_UPLOAD_URL}). Check your connection and try again.`));
+        };
+        xhr.ontimeout = () => {
+          reject(new Error('ImageKit upload timed out after 60 seconds. Please retry on a stronger connection.'));
+        };
+        xhr.onload = () => {
+          let parsed: {
+            url?: string;
+            fileId?: string;
+            name?: string;
+            size?: number;
+            fileType?: string;
+            message?: string;
+            help?: string;
+          } = {};
+          try {
+            parsed = JSON.parse(xhr.responseText || '{}');
+          } catch {
+            // Keep empty parsed object for status fallback below
+          }
+          if (xhr.status >= 200 && xhr.status < 300 && parsed.url) {
+            resolve(parsed);
+            return;
+          }
+          const detail = [parsed.message, parsed.help].filter(Boolean).join(' ');
+          reject(
+            new Error(
+              detail
+                ? `ImageKit upload failed (HTTP ${xhr.status}): ${detail}`
+                : `ImageKit upload failed (HTTP ${xhr.status}).`
+            )
+          );
+        };
+
+        // Do NOT set Content-Type manually: browser adds multipart/form-data boundary for mobile Safari & Chrome.
+        xhr.send(formData);
+      });
+
+      onProgress?.(100, 'Upload complete');
+      return {
+        filename: ikResult.fileId || ikResult.name || safeFileName,
+        url: ikResult.url!,
+        mimeType: uploadMime,
+        sizeBytes: ikResult.size ?? uploadPayload.size,
+      };
+    },
+    []
+  );
 
   const uploadMediaAsset = useCallback(
     async (
@@ -2126,16 +2323,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         category?: MediaAsset['category'];
         brand?: MediaAsset['brand'];
         altText?: string;
-      }
+      },
+      onProgress?: (pct: number, label: string) => void
     ): Promise<MediaAsset> => {
+      const folder = `/${meta?.brand || 'collective'}/${meta?.category || 'other'}`;
       let uploaded: UploadedFileResult;
       try {
-        // Attempt Firebase Storage first for permanent cross-device URLs.
-        uploaded = await uploadToFirebaseStorage(file);
-      } catch (storageErr) {
-        console.warn('Firebase Storage unavailable, falling back to server upload:', storageErr);
-        // Preserve existing working server-side upload path seamlessly.
-        uploaded = await uploadToBackend(file);
+        uploaded = await uploadToImageKit(file, folder, onProgress);
+      } catch (err) {
+        if (err instanceof ImageKitNotConfiguredError) {
+          // ImageKit credentials are not configured on the backend yet; use existing server storage upload.
+          console.warn('ImageKit not configured on server, using /api/upload fallback:', err.message);
+          uploaded = await uploadToBackend(file, onProgress);
+        } else {
+          throw err;
+        }
       }
 
       const id = makeSafeId('med');
@@ -2185,7 +2387,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         altText,
       };
     },
-    [uploadToFirebaseStorage, uploadToBackend, loadMediaAssets, logAdminActivity]
+    [uploadToImageKit, uploadToBackend, loadMediaAssets, logAdminActivity]
   );
 
   const uploadImageFile = useCallback(
@@ -2222,7 +2424,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const currentUser = auth.currentUser;
       if (!currentUser) throw new Error('Admin sign-in required.');
 
-      if (asset.url.includes('firebasestorage.googleapis.com') || asset.filename.startsWith('uploads/')) {
+      if (asset.url.includes('ik.imagekit.io') && /^[A-Za-z0-9_-]{6,128}$/.test(asset.filename)) {
+        const idToken = await currentUser.getIdToken();
+        const delUrl = resolveApiUrl(`/api/imagekit-file/${encodeURIComponent(asset.filename)}`);
+        const res = await fetch(delUrl, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        if (!res.ok) {
+          const json = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(json.error || `Could not remove file from ImageKit (HTTP ${res.status}).`);
+        }
+      } else if (asset.url.includes('firebasestorage.googleapis.com') || asset.filename.startsWith('uploads/')) {
         try {
           await deleteObject(storageRef(storage, asset.filename));
         } catch (err) {
@@ -2230,13 +2443,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (asset.filename) {
         const idToken = await currentUser.getIdToken();
-        const res = await fetch(`/api/media/${encodeURIComponent(asset.filename)}`, {
+        const delUrl = resolveApiUrl(`/api/media/${encodeURIComponent(asset.filename)}`);
+        const res = await fetch(delUrl, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${idToken}` },
         });
         if (!res.ok) {
           const json = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(json.error || 'Could not remove file from server.');
+          throw new Error(json.error || `Could not remove file from server (HTTP ${res.status}).`);
         }
       }
       try {

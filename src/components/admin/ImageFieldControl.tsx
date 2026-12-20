@@ -28,23 +28,30 @@ export function ImageFieldControl({
 }: ImageFieldControlProps) {
   const { uploadMediaAsset } = useStore();
   const [uploading, setUploading] = useState(false);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const handleFile = async (files: FileList | null) => {
-    if (!files || files.length === 0 || uploading) return;
+  const handleFile = async (files: File[]) => {
+    if (files.length === 0 || uploading) return;
     setUploading(true);
+    setProgressLabel('Preparing...');
     setErr(null);
     try {
-      const asset = await uploadMediaAsset(files[0], {
-        label,
-        category,
-        brand,
-      });
+      const asset = await uploadMediaAsset(
+        files[0],
+        {
+          label,
+          category,
+          brand,
+        },
+        (pct, statusLabel) => setProgressLabel(statusLabel || `Uploading ${pct}%...`)
+      );
       onChange(asset.url);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Upload failed.');
     } finally {
       setUploading(false);
+      setProgressLabel(null);
     }
   };
 
@@ -84,16 +91,17 @@ export function ImageFieldControl({
           <div className="flex flex-wrap items-center gap-2">
             <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-zinc-200 text-neutral-950 text-[11px] font-bold uppercase tracking-[0.14em] transition-colors">
               <ImagePlus className="w-3.5 h-3.5" />
-              <span>{uploading ? 'Uploading...' : 'Upload Photo'}</span>
+              <span>{uploading ? progressLabel || 'Uploading...' : 'Upload Photo'}</span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,image/*"
                 disabled={uploading}
                 onChange={(e) => {
-                  const selected = e.target.files;
-                  void handleFile(selected).finally(() => {
-                    e.target.value = '';
-                  });
+                  const snapshot = Array.from(e.target.files || []);
+                  e.target.value = '';
+                  if (snapshot.length > 0) {
+                    void handleFile(snapshot);
+                  }
                 }}
                 className="hidden"
               />
@@ -105,11 +113,11 @@ export function ImageFieldControl({
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="/api/uploads/... or https://..."
+            placeholder="https://ik.imagekit.io/... or /api/uploads/..."
             className={ADMIN_INPUT_CLASS + ' text-xs py-2'}
           />
 
-          {err && <p className="text-xs text-red-400">{err}</p>}
+          {err && <p className="text-xs text-red-400 break-words">{err}</p>}
         </div>
       </div>
     </div>

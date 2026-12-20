@@ -261,7 +261,7 @@ export function AdminLoginPage() {
                 <p className="text-red-300 uppercase tracking-wider text-[10px] font-semibold">Access Denied</p>
                 <p className="text-white font-medium">{user.email}</p>
                 <p className="text-zinc-300 leading-relaxed">
-                  Only the two authorized administrator Google accounts have permission to access this dashboard.
+                  Only the three authorized administrator Google accounts have permission to access this dashboard.
                 </p>
                 <p className="text-zinc-500 pt-1">
                   Email verified:{' '}

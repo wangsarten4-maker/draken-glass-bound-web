@@ -7,7 +7,8 @@ service firebase.storage {
         && request.auth.token.email is string
         && request.auth.token.email in [
           'wangsarten4@gmail.com',
-          'sonamzangmu43@gmail.com'
+          'sonamzangmu43@gmail.com',
+          'tenzinwang326@gmail.com'
         ];
     }
 
