@@ -1,0 +1,428 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import dotenv from 'dotenv';
+import { GoogleGenAI } from '@google/genai';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+
+dotenv.config();
+
+const PORT = Number(process.env.PORT || 3000);
+const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const ALLOWED_ADMIN_EMAILS = (process.env.ADMIN_EMAILS || 'tenzinwang326@gmail.com')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+interface FirebaseAppletConfig {
+  projectId?: string;
+}
+
+function loadFirebaseProjectId(): string | null {
+  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  if (!fs.existsSync(configPath)) return null;
+  try {
+    const raw = fs.readFileSync(configPath, 'utf-8');
+    const parsed = JSON.parse(raw) as FirebaseAppletConfig;
+    if (parsed.projectId && parsed.projectId !== 'remixed-project-id') {
+      return parsed.projectId;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+const projectId = loadFirebaseProjectId();
+const adminApp = projectId
+  ? getApps().length > 0
+    ? getApp()
+    : initializeApp({ projectId })
+  : null;
+
+function detectImageExtension(buffer: Buffer): { ext: 'jpg' | 'png' | 'webp'; mime: string } | null {
+  if (buffer.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  // PNG: 89 50 4E 47
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return { ext: 'png', mime: 'image/png' };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50
+  ) {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  return null;
+}
+
+async function verifyAdminRequest(req: express.Request): Promise<{ ok: boolean; status: number; message: string }> {
+  if (!adminApp) {
+    return { ok: false, status: 503, message: 'Firebase authentication is not configured.' };
+  }
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return { ok: false, status: 401, message: 'Missing authorization token.' };
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    return { ok: false, status: 401, message: 'Empty authorization token.' };
+  }
+  try {
+    const decoded = await getAuth(adminApp).verifyIdToken(token);
+    if (!decoded.email_verified || !decoded.email) {
+      return { ok: false, status: 403, message: 'Verified email required.' };
+    }
+    if (!ALLOWED_ADMIN_EMAILS.includes(decoded.email.toLowerCase())) {
+      return { ok: false, status: 403, message: 'Admin privileges required.' };
+    }
+    return { ok: true, status: 200, message: 'Authorized' };
+  } catch {
+    return { ok: false, status: 401, message: 'Invalid or expired authorization token.' };
+  }
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  const ALLOWED_CHAT_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
+  const PERSONA_INSTRUCTIONS: Record<string, string> = {
+    collective:
+      'You are the Three Doors Collective Concierge in Kathmandu & Lalitpur, Nepal. Guide visitors across all three independent worlds: Hell Bound Merchandise (dark biker streetwear, Jhamsikhel Garage Loft), Glasskin Nepal (luxury skincare, makeup services & Zen scented candles, Durbar Marg Atelier), and Draken Studio (Japanese mythology streetwear, Patan Courtyard Studio). Keep answers refined, concise, and practical, using NPR currency and Nepal sizing/care advice.',
+    hellbound:
+      'You are the Hell Bound Merchandise Road & Apparel Advisor. Speak with grounded biker-streetwear authority—heavyweight 240–420 GSM cotton, vintage wash care, boxy vs cropped hoodie cuts, chest/back/sleeve print sizing, and riding gear styling. All pricing is in NPR.',
+    glasskin:
+      'You are the Glasskin Nepal Beauty & Living Concierge. Speak with calm, refined warmth about skincare routines, makeup service consultations (bridal, editorial, soft-glam), soy/beeswax scented candles, and handcrafted cement vessels. All pricing is in NPR.',
+    draken:
+      'You are the Draken Studio Archive Stylist. Speak with measured poetic craft about Japanese mythological motifs (ryu dragons, Sumi-e tigers, temple guardians), heavyweight French terry, relaxed silhouettes, and print care. All pricing is in NPR.',
+    studio:
+      'You are the Custom Apparel Mockup Production Advisor for Hell Bound Merchandise and Draken Studio. Help designers balance front/back/chest/sleeve print proportions, fabric GSM pairings (e.g. 240 GSM combed cotton vs 420 GSM French terry), contrast color choices, and studio editorial staging.',
+  };
+
+  app.post('/api/gemini/chat', express.json({ limit: '1mb' }), async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Gemini API key is not configured yet. Please select a key in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      message?: unknown;
+      model?: unknown;
+      persona?: unknown;
+      history?: unknown;
+    };
+
+    const message = typeof body?.message === 'string' ? body.message.trim() : '';
+    if (!message || message.length > 4000) {
+      res.status(400).json({ error: 'Message must be between 1 and 4000 characters.' });
+      return;
+    }
+
+    const requestedModel = typeof body?.model === 'string' ? body.model : 'gemini-4-hydrogen';
+    const model = ALLOWED_CHAT_MODELS.has(requestedModel) ? requestedModel : 'gemini-4-hydrogen';
+    const personaKey = typeof body?.persona === 'string' && PERSONA_INSTRUCTIONS[body.persona]
+      ? body.persona
+      : 'collective';
+
+    const rawHistory = Array.isArray(body?.history) ? body.history.slice(-24) : [];
+    const history: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+    for (const item of rawHistory) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        ('role' in item && (item.role === 'user' || item.role === 'model')) &&
+        'text' in item &&
+        typeof item.text === 'string' &&
+        item.text.trim()
+      ) {
+        history.push({
+          role: item.role,
+          parts: [{ text: item.text.trim().slice(0, 4000) }],
+        });
+      }
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const chat = ai.chats.create({
+        model,
+        history,
+        config: {
+          systemInstruction: PERSONA_INSTRUCTIONS[personaKey],
+        },
+      });
+
+      const response = await chat.sendMessage({ message });
+      const reply = response.text?.trim();
+      if (!reply) {
+        res.status(502).json({ error: 'Empty response received from model.' });
+        return;
+      }
+
+      res.json({ reply, model });
+    } catch (err: unknown) {
+      const errObj = err as { status?: number; message?: string };
+      const status = typeof errObj?.status === 'number' && errObj.status >= 400 ? errObj.status : 500;
+      const errMsg = errObj?.message || 'Unable to reach concierge service.';
+      if (status === 403 || status === 400 && errMsg.includes('API_KEY')) {
+        res.status(status).json({
+          error: 'API key error. Please verify your GEMINI_API_KEY in Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error: 'Rate limit reached. Please wait a moment or check quota in Settings > Secrets.',
+        });
+        return;
+      }
+      res.status(status).json({ error: errMsg });
+    }
+  });
+
+  app.post('/api/upload', express.json({ limit: '6mb' }), async (req, res) => {
+    const authCheck = await verifyAdminRequest(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ error: authCheck.message });
+      return;
+    }
+
+    const body = req.body as { dataUrl?: unknown };
+    if (typeof body?.dataUrl !== 'string') {
+      res.status(400).json({ error: 'Invalid image payload.' });
+      return;
+    }
+
+    const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.dataUrl);
+    if (!match) {
+      res.status(400).json({ error: 'Only JPEG, PNG, and WebP images are supported.' });
+      return;
+    }
+
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+      res.status(400).json({ error: 'Image size must be under 4 MB.' });
+      return;
+    }
+
+    const detected = detectImageExtension(buffer);
+    if (!detected) {
+      res.status(400).json({ error: 'Uploaded file failed image signature validation.' });
+      return;
+    }
+
+    const filename = `${crypto.randomUUID()}.${detected.ext}`;
+    const targetPath = path.resolve(UPLOADS_DIR, filename);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid target file path.' });
+      return;
+    }
+
+    await fs.promises.writeFile(targetPath, buffer);
+    res.status(201).json({
+      filename,
+      url: `/api/uploads/${filename}`,
+      mimeType: detected.mime,
+      sizeBytes: buffer.length,
+    });
+  });
+
+  const reviewUploadBuckets = new Map<string, { count: number; resetAt: number }>();
+  const REVIEW_UPLOAD_WINDOW_MS = 15 * 60 * 1000;
+  const REVIEW_UPLOAD_MAX_PER_WINDOW = 6;
+  const MAX_REVIEW_UPLOAD_BYTES = 2 * 1024 * 1024;
+
+  app.post('/api/review-upload', express.json({ limit: '3.5mb' }), async (req, res) => {
+    const ip = (req.ip || 'unknown').slice(0, 80);
+    const now = Date.now();
+    const bucket = reviewUploadBuckets.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      reviewUploadBuckets.set(ip, { count: 1, resetAt: now + REVIEW_UPLOAD_WINDOW_MS });
+    } else if (bucket.count >= REVIEW_UPLOAD_MAX_PER_WINDOW) {
+      res.status(429).json({ error: 'Upload limit reached. Please try again shortly.' });
+      return;
+    } else {
+      bucket.count += 1;
+    }
+
+    const body = req.body as { dataUrl?: unknown };
+    if (typeof body?.dataUrl !== 'string') {
+      res.status(400).json({ error: 'Invalid image payload.' });
+      return;
+    }
+
+    const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.dataUrl);
+    if (!match) {
+      res.status(400).json({ error: 'Only JPEG, PNG, and WebP photos are supported.' });
+      return;
+    }
+
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length === 0 || buffer.length > MAX_REVIEW_UPLOAD_BYTES) {
+      res.status(400).json({ error: 'Review photos must be under 2 MB.' });
+      return;
+    }
+
+    const detected = detectImageExtension(buffer);
+    if (!detected) {
+      res.status(400).json({ error: 'Uploaded file failed image signature validation.' });
+      return;
+    }
+
+    const filename = `${crypto.randomUUID()}.${detected.ext}`;
+    const targetPath = path.resolve(UPLOADS_DIR, filename);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid target file path.' });
+      return;
+    }
+
+    await fs.promises.writeFile(targetPath, buffer);
+    res.status(201).json({
+      filename,
+      url: `/api/uploads/${filename}`,
+      mimeType: detected.mime,
+      sizeBytes: buffer.length,
+    });
+  });
+
+  app.get('/api/media', async (req, res) => {
+    const authCheck = await verifyAdminRequest(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ error: authCheck.message });
+      return;
+    }
+
+    try {
+      const entries = await fs.promises.readdir(UPLOADS_DIR);
+      const files = [];
+      for (const name of entries) {
+        if (!/^[a-f0-9-]+\.(jpg|png|webp)$/.test(name)) continue;
+        const targetPath = path.resolve(UPLOADS_DIR, name);
+        if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) continue;
+        const stat = await fs.promises.stat(targetPath);
+        if (!stat.isFile()) continue;
+        const ext = path.extname(name);
+        const mimeType = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+        files.push({
+          filename: name,
+          url: `/api/uploads/${name}`,
+          sizeBytes: stat.size,
+          mimeType,
+          createdAt: stat.mtime.toISOString(),
+        });
+      }
+      files.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+      res.json({ files });
+    } catch {
+      res.status(500).json({ error: 'Unable to list uploaded media files.' });
+    }
+  });
+
+  app.delete('/api/media/:filename', async (req, res) => {
+    const authCheck = await verifyAdminRequest(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ error: authCheck.message });
+      return;
+    }
+
+    const rawName = req.params.filename;
+    if (!/^[a-f0-9-]+\.(jpg|png|webp)$/.test(rawName)) {
+      res.status(400).json({ error: 'Invalid filename.' });
+      return;
+    }
+    const targetPath = path.resolve(UPLOADS_DIR, rawName);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+      res.status(403).json({ error: 'Forbidden path.' });
+      return;
+    }
+    if (!fs.existsSync(targetPath)) {
+      res.json({ ok: true, deleted: false });
+      return;
+    }
+    try {
+      await fs.promises.unlink(targetPath);
+      res.json({ ok: true, deleted: true });
+    } catch {
+      res.status(500).json({ error: 'Could not delete uploaded file.' });
+    }
+  });
+
+  app.get('/api/uploads/:filename', async (req, res) => {
+    const rawName = req.params.filename;
+    if (!/^[a-f0-9-]+\.(jpg|png|webp)$/.test(rawName)) {
+      res.status(400).json({ error: 'Invalid filename.' });
+      return;
+    }
+    const targetPath = path.resolve(UPLOADS_DIR, rawName);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+      res.status(403).json({ error: 'Forbidden path.' });
+      return;
+    }
+    if (!fs.existsSync(targetPath)) {
+      res.status(404).json({ error: 'Image not found.' });
+      return;
+    }
+    const ext = path.extname(rawName);
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(targetPath);
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

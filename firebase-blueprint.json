@@ -1,0 +1,434 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product belonging to Hell Bound Merchandise, Glasskin Nepal, or Draken Studio.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["hellbound", "glasskin", "draken"], "maxLength": 20 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "priceNpr": { "type": "number" },
+        "discountedPriceNpr": { "type": "number" },
+        "images": { "type": "array" },
+        "sizes": { "type": "array" },
+        "colors": { "type": "array" },
+        "available": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "story": { "type": "string", "maxLength": 1500 },
+        "svgVariant": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brand", "name", "description", "category", "priceNpr", "discountedPriceNpr",
+        "images", "sizes", "colors", "available", "featured", "story", "svgVariant",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Service": {
+      "title": "MakeupService",
+      "description": "Professional makeup and beauty service offered by Glasskin Nepal.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["glasskin"], "maxLength": 20 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "priceNpr": { "type": "number" },
+        "discountedPriceNpr": { "type": "number" },
+        "duration": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "includes": { "type": "array" },
+        "images": { "type": "array" },
+        "available": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brand", "name", "category", "description", "priceNpr", "discountedPriceNpr",
+        "duration", "includes", "images", "available", "createdAt", "updatedAt"
+      ]
+    },
+    "PortfolioItem": {
+      "title": "PortfolioItem",
+      "description": "Before-and-after makeup transformation or bridal gallery entry for Glasskin Nepal.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["glasskin"], "maxLength": 20 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "caption": { "type": "string", "maxLength": 1000 },
+        "beforeImage": { "type": "string", "maxLength": 500 },
+        "afterImage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brand", "title", "category", "caption", "beforeImage", "afterImage",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "BookingEnquiry",
+      "description": "Customer makeup booking enquiry for Glasskin Nepal containing PII restricted to admins.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["glasskin"], "maxLength": 20 },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "eventDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"], "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brand", "serviceId", "serviceName", "customerName", "phone",
+        "eventDate", "notes", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "MockupTemplate": {
+      "title": "MockupTemplate",
+      "description": "Configurable clothing garment template with silhouette, allowed fabrics, colors, and NPR pricing.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "silhouette": {
+          "type": "string",
+          "enum": ["tshirt", "oversized-tee", "hoodie", "oversized-hoodie", "cropped-hoodie", "sweatshirt", "longsleeve", "polo"],
+          "maxLength": 30
+        },
+        "description": { "type": "string", "maxLength": 400 },
+        "priceNpr": { "type": "number" },
+        "allowedFabrics": { "type": "array" },
+        "allowedColors": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "silhouette", "description", "priceNpr",
+        "allowedFabrics", "allowedColors", "active", "createdAt", "updatedAt"
+      ]
+    },
+    "MockupProject": {
+      "title": "MockupProject",
+      "description": "Saved clothing mockup design project for Hell Bound Merchandise or Draken Studio.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["hellbound", "draken"], "maxLength": 20 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "templateId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "templateName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "colorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "colorHex": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "fabric": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "priceNpr": { "type": "number" },
+        "frontArtworkUrl": { "type": "string", "maxLength": 500 },
+        "backArtworkUrl": { "type": "string", "maxLength": 500 },
+        "chestLogoUrl": { "type": "string", "maxLength": 500 },
+        "sleeveArtworkUrl": { "type": "string", "maxLength": 500 },
+        "frontTransform": { "type": "object" },
+        "backTransform": { "type": "object" },
+        "chestTransform": { "type": "object" },
+        "sleeveTransform": { "type": "object" },
+        "studioScene": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brand", "title", "templateId", "templateName", "colorName", "colorHex", "fabric", "priceNpr",
+        "frontArtworkUrl", "backArtworkUrl", "chestLogoUrl", "sleeveArtworkUrl",
+        "frontTransform", "backTransform", "chestTransform", "sleeveTransform",
+        "studioScene", "createdAt", "updatedAt"
+      ]
+    },
+    "CatalogMeta": {
+      "title": "CatalogMeta",
+      "description": "Sentinel metadata document tracking whether starter catalog has been initialized.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized store administrator record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"], "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Live or draft CMS configuration covering website text, homepage sections, brand settings, socials, and SEO.",
+      "type": "object",
+      "properties": {
+        "collectiveName": { "type": "string", "maxLength": 120 },
+        "promoBannerEnabled": { "type": "boolean" },
+        "promoBannerText": { "type": "string", "maxLength": 240 },
+        "navLabels": { "type": "object" },
+        "about": { "type": "object" },
+        "footerNote": { "type": "string", "maxLength": 240 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "brands": { "type": "object" },
+        "homepageSections": { "type": "array" },
+        "featuredCollectionIds": { "type": "array" },
+        "seo": { "type": "object" },
+        "delivery": { "type": "object" },
+        "sizeCharts": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "collectiveName", "promoBannerEnabled", "promoBannerText", "navLabels",
+        "about", "footerNote", "contactEmail", "brands", "homepageSections",
+        "featuredCollectionIds", "seo", "updatedAt"
+      ]
+    },
+    "DesignCollection": {
+      "title": "DesignCollection",
+      "description": "Manageable clothing design collection (Dragon, Tiger, Samurai, etc.) with artwork URLs and ordering.",
+      "type": "object",
+      "properties": {
+        "primaryBrand": { "type": "string", "enum": ["hellbound", "draken"] },
+        "name": { "type": "string", "maxLength": 120 },
+        "shortLabel": { "type": "string", "maxLength": 60 },
+        "japaneseTitle": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 60 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "editionNote": { "type": "string", "maxLength": 300 },
+        "accentHex": { "type": "string", "maxLength": 20 },
+        "recommendedSilhouette": {
+          "type": "string",
+          "enum": ["tshirt", "oversized-tee", "hoodie", "oversized-hoodie", "cropped-hoodie", "sweatshirt", "longsleeve", "polo"]
+        },
+        "defaultColorName": { "type": "string", "maxLength": 60 },
+        "coverImageUrl": { "type": "string", "maxLength": 500 },
+        "frontArtworkUrl": { "type": "string", "maxLength": 500 },
+        "backArtworkUrl": { "type": "string", "maxLength": 500 },
+        "sleeveArtworkUrl": { "type": "string", "maxLength": 500 },
+        "order": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "compareAtPriceNpr": { "type": "number" },
+        "fabricDetails": { "type": "string", "maxLength": 2000 },
+        "fitNotes": { "type": "string", "maxLength": 1500 },
+        "printingDetails": { "type": "string", "maxLength": 1500 },
+        "careInstructions": { "type": "string", "maxLength": 1500 },
+        "shippingInfo": { "type": "string", "maxLength": 1500 },
+        "returnsInfo": { "type": "string", "maxLength": 1500 },
+        "galleryPhotos": { "type": "array" },
+        "availableSizes": { "type": "array" },
+        "availableColors": { "type": "array" },
+        "availableTypes": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "primaryBrand", "name", "shortLabel", "japaneseTitle", "category", "tagline",
+        "description", "editionNote", "accentHex", "recommendedSilhouette", "defaultColorName",
+        "coverImageUrl", "frontArtworkUrl", "backArtworkUrl", "sleeveArtworkUrl",
+        "order", "visible", "featured", "createdAt", "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer store order containing PII restricted to admins after public create.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 300 },
+        "items": { "type": "array" },
+        "subtotalNpr": { "type": "number" },
+        "discountNpr": { "type": "number" },
+        "couponCode": { "type": "string", "maxLength": 40 },
+        "totalNpr": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cod", "esewa", "khalti", "bank", "whatsapp"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "paid", "refunded"] },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"] },
+        "stockDeducted": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber", "customerName", "phone", "email", "address", "items",
+        "subtotalNpr", "discountNpr", "couponCode", "totalNpr",
+        "paymentMethod", "paymentStatus", "status", "stockDeducted", "notes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Inventory": {
+      "title": "Inventory",
+      "description": "Per-variant stock count tracked by product/design, color, and size.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "brand": { "type": "string", "enum": ["hellbound", "glasskin", "draken"] },
+        "color": { "type": "string", "maxLength": 60 },
+        "size": { "type": "string", "maxLength": 40 },
+        "stock": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "brand", "color", "size", "stock", "lowStockThreshold", "updatedAt"]
+    },
+    "Discount": {
+      "title": "Discount",
+      "description": "Promotional coupon code; exact-ID public get for checkout validation, list and writes admin-only.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 200 },
+        "type": { "type": "string", "enum": ["fixed", "percent"] },
+        "value": { "type": "number" },
+        "minPurchaseNpr": { "type": "number" },
+        "maxUses": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "description", "type", "value", "minPurchaseNpr", "maxUses",
+        "usedCount", "expiresAt", "active", "createdAt", "updatedAt"
+      ]
+    },
+    "Lookbook": {
+      "title": "Lookbook",
+      "description": "Fashion lookbook, editorial campaign, and gallery photographs.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["hellbound", "glasskin", "draken"] },
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "order": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brand", "title", "category", "caption", "imageUrl", "order", "featured", "createdAt", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Admin-managed library entry referencing persisted uploaded image files.",
+      "type": "object",
+      "properties": {
+        "filename": { "type": "string", "maxLength": 128 },
+        "url": { "type": "string", "maxLength": 500 },
+        "label": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["product", "banner", "collection", "lookbook", "logo", "gallery", "artwork", "other"] },
+        "brand": { "type": "string", "enum": ["hellbound", "glasskin", "draken", "collective"] },
+        "mimeType": { "type": "string", "maxLength": 60 },
+        "sizeBytes": { "type": "number" },
+        "altText": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["filename", "url", "label", "category", "brand", "mimeType", "sizeBytes", "altText", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "ProductReview",
+      "description": "Public customer product review with star rating, optional uploaded photos, and admin-verified purchase badge.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "brand": { "type": "string", "enum": ["hellbound", "glasskin", "draken"] },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "title": { "type": "string", "maxLength": 120 },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "photoUrls": { "type": "array" },
+        "verifiedPurchase": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "productId", "brand", "authorName", "rating", "title", "comment",
+        "photoUrls", "verifiedPurchase", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly readable catalog products across all three brands; admin-only writes."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Publicly readable Glasskin Nepal makeup services; admin-only writes."
+    },
+    "/portfolio/{itemId}": {
+      "schema": { "$ref": "#/entities/PortfolioItem" },
+      "description": "Publicly readable Glasskin Nepal makeup before-and-after portfolio; admin-only writes."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Customer makeup booking enquiries; public create-only with strict validation, admin-only read/update/delete."
+    },
+    "/mockupTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/MockupTemplate" },
+      "description": "Configurable clothing garment mockup templates with NPR pricing, fabrics, and colors."
+    },
+    "/mockupProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/MockupProject" },
+      "description": "Saved studio mockup design projects restricted to admins."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/CatalogMeta" },
+      "description": "Catalog initialization metadata sentinel."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role records for RBAC checks."
+    },
+    "/siteConfig/{docId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Live config publicly readable; draft config and writes admin-only."
+    },
+    "/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/DesignCollection" },
+      "description": "Clothing design collections; visible items publicly readable, admin-only writes."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders containing PII; public create-only pending/unpaid, admin-only read/update/delete."
+    },
+    "/inventory/{variantKey}": {
+      "schema": { "$ref": "#/entities/Inventory" },
+      "description": "Publicly readable variant stock levels; admin-only writes."
+    },
+    "/discounts/{codeId}": {
+      "schema": { "$ref": "#/entities/Discount" },
+      "description": "Promo codes; exact-ID public get for checkout validation, list and writes admin-only."
+    },
+    "/lookbook/{itemId}": {
+      "schema": { "$ref": "#/entities/Lookbook" },
+      "description": "Publicly readable lookbook gallery; admin-only writes."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Admin-only uploaded media asset registry."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Publicly readable customer reviews; public create-only (unverified), admin-only verify/edit/delete."
+    }
+  }
+}

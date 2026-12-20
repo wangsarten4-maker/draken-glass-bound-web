@@ -1,0 +1,6 @@
+{
+  "name": "Three Doors Collective",
+  "description": "An architectural multi-brand e-commerce house uniting Hell Bound Merchandise biker streetwear, Glasskin Nepal Korean luxury beauty and Zen living, and Draken Studio Japanese mythology apparel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,845 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'tenzinwang326@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUrlList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 500));
+    }
+
+    function isValidShortStringList(arr, maxLen, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidLayerTransform(t) {
+      return t is map
+        && t.keys().hasAll(['x', 'y', 'scale', 'rotation', 'opacity'])
+        && t.keys().hasOnly(['x', 'y', 'scale', 'rotation', 'opacity'])
+        && t.x is number && t.x >= -100 && t.x <= 100
+        && t.y is number && t.y >= -100 && t.y <= 100
+        && t.scale is number && t.scale >= 0.1 && t.scale <= 3
+        && t.rotation is number && t.rotation >= -360 && t.rotation <= 360
+        && t.opacity is number && t.opacity >= 0 && t.opacity <= 1;
+    }
+
+    function isValidStudioScene(s) {
+      return s is map
+        && s.keys().hasAll([
+          'presentationMode', 'cameraAngle', 'backgroundId', 'customBackgroundUrl',
+          'lightingPreset', 'bgBlur', 'bgBrightness', 'exportAspect'
+        ])
+        && s.keys().hasOnly([
+          'presentationMode', 'cameraAngle', 'backgroundId', 'customBackgroundUrl',
+          'lightingPreset', 'bgBlur', 'bgBrightness', 'exportAspect'
+        ])
+        && s.presentationMode is string && s.presentationMode in ['model-worn', 'isolated']
+        && s.cameraAngle is string && s.cameraAngle in [
+          'editorial', 'three-quarter-left', 'three-quarter-right', 'low-angle', 'detail-crop'
+        ]
+        && s.backgroundId is string && s.backgroundId.size() >= 1 && s.backgroundId.size() <= 80
+        && s.customBackgroundUrl is string && s.customBackgroundUrl.size() <= 500
+        && s.lightingPreset is string && s.lightingPreset.size() >= 1 && s.lightingPreset.size() <= 80
+        && s.bgBlur is number && s.bgBlur >= 0 && s.bgBlur <= 30
+        && s.bgBrightness is number && s.bgBrightness >= 20 && s.bgBrightness <= 150
+        && s.exportAspect is string && s.exportAspect in ['square', 'portrait', 'landscape'];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'brand', 'name', 'description', 'category',
+          'priceNpr', 'discountedPriceNpr', 'images', 'sizes',
+          'colors', 'available', 'featured', 'story',
+          'svgVariant', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brand', 'name', 'description', 'category',
+          'priceNpr', 'discountedPriceNpr', 'images', 'sizes',
+          'colors', 'available', 'featured', 'story',
+          'svgVariant', 'createdAt', 'updatedAt'
+        ])
+        && data.brand is string && data.brand in ['hellbound', 'glasskin', 'draken']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 2000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.priceNpr is number && data.priceNpr > 0 && data.priceNpr <= 10000000
+        && data.discountedPriceNpr is number && data.discountedPriceNpr >= 0 && data.discountedPriceNpr <= 10000000
+        && (data.discountedPriceNpr == 0 || data.discountedPriceNpr < data.priceNpr)
+        && isValidUrlList(data.images, 10)
+        && isValidShortStringList(data.sizes, 12, 40)
+        && isValidShortStringList(data.colors, 12, 60)
+        && data.available is bool
+        && data.featured is bool
+        && data.story is string && data.story.size() <= 1500
+        && data.svgVariant is string && data.svgVariant.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'brand', 'name', 'category', 'description',
+          'priceNpr', 'discountedPriceNpr', 'duration', 'includes',
+          'images', 'available', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brand', 'name', 'category', 'description',
+          'priceNpr', 'discountedPriceNpr', 'duration', 'includes',
+          'images', 'available', 'createdAt', 'updatedAt'
+        ])
+        && data.brand is string && data.brand == 'glasskin'
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.description is string && data.description.size() <= 2000
+        && data.priceNpr is number && data.priceNpr > 0 && data.priceNpr <= 10000000
+        && data.discountedPriceNpr is number && data.discountedPriceNpr >= 0 && data.discountedPriceNpr <= 10000000
+        && (data.discountedPriceNpr == 0 || data.discountedPriceNpr < data.priceNpr)
+        && data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 60
+        && isValidShortStringList(data.includes, 12, 120)
+        && isValidUrlList(data.images, 10)
+        && data.available is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortfolioItem(data) {
+      return data.keys().hasAll([
+          'brand', 'title', 'category', 'caption',
+          'beforeImage', 'afterImage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brand', 'title', 'category', 'caption',
+          'beforeImage', 'afterImage', 'createdAt', 'updatedAt'
+        ])
+        && data.brand is string && data.brand == 'glasskin'
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.caption is string && data.caption.size() <= 1000
+        && data.beforeImage is string && data.beforeImage.size() <= 500
+        && data.afterImage is string && data.afterImage.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'brand', 'serviceId', 'serviceName', 'customerName',
+          'phone', 'eventDate', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brand', 'serviceId', 'serviceName', 'customerName',
+          'phone', 'eventDate', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.brand is string && data.brand == 'glasskin'
+        && isValidId(data.serviceId)
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 120
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30
+        && data.eventDate is string && data.eventDate.size() >= 1 && data.eventDate.size() <= 40
+        && data.notes is string && data.notes.size() <= 1000
+        && data.status is string && data.status in ['pending', 'confirmed', 'completed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMockupTemplate(data) {
+      return data.keys().hasAll([
+          'name', 'silhouette', 'description', 'priceNpr',
+          'allowedFabrics', 'allowedColors', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'silhouette', 'description', 'priceNpr',
+          'allowedFabrics', 'allowedColors', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.silhouette is string && data.silhouette in [
+          'tshirt', 'oversized-tee', 'hoodie', 'oversized-hoodie', 'cropped-hoodie',
+          'sweatshirt', 'longsleeve', 'polo'
+        ]
+        && data.description is string && data.description.size() <= 400
+        && data.priceNpr is number && data.priceNpr > 0 && data.priceNpr <= 10000000
+        && isValidShortStringList(data.allowedFabrics, 10, 60) && data.allowedFabrics.size() >= 1
+        && isValidShortStringList(data.allowedColors, 20, 60) && data.allowedColors.size() >= 1
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMockupProject(data) {
+      return data.keys().hasAll([
+          'brand', 'title', 'templateId', 'templateName',
+          'colorName', 'colorHex', 'fabric', 'priceNpr',
+          'frontArtworkUrl', 'backArtworkUrl', 'chestLogoUrl', 'sleeveArtworkUrl',
+          'frontTransform', 'backTransform', 'chestTransform', 'sleeveTransform',
+          'studioScene', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brand', 'title', 'templateId', 'templateName',
+          'colorName', 'colorHex', 'fabric', 'priceNpr',
+          'frontArtworkUrl', 'backArtworkUrl', 'chestLogoUrl', 'sleeveArtworkUrl',
+          'frontTransform', 'backTransform', 'chestTransform', 'sleeveTransform',
+          'studioScene', 'createdAt', 'updatedAt'
+        ])
+        && data.brand is string && data.brand in ['hellbound', 'draken']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidId(data.templateId)
+        && data.templateName is string && data.templateName.size() >= 1 && data.templateName.size() <= 80
+        && data.colorName is string && data.colorName.size() >= 1 && data.colorName.size() <= 60
+        && data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 20
+        && data.fabric is string && data.fabric.size() >= 1 && data.fabric.size() <= 60
+        && data.priceNpr is number && data.priceNpr > 0 && data.priceNpr <= 10000000
+        && data.frontArtworkUrl is string && data.frontArtworkUrl.size() <= 500
+        && data.backArtworkUrl is string && data.backArtworkUrl.size() <= 500
+        && data.chestLogoUrl is string && data.chestLogoUrl.size() <= 500
+        && data.sleeveArtworkUrl is string && data.sleeveArtworkUrl.size() <= 500
+        && isValidLayerTransform(data.frontTransform)
+        && isValidLayerTransform(data.backTransform)
+        && isValidLayerTransform(data.chestTransform)
+        && isValidLayerTransform(data.sleeveTransform)
+        && isValidStudioScene(data.studioScene)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogMeta(data) {
+      return data.keys().hasAll(['seeded', 'updatedAt'])
+        && data.keys().hasOnly(['seeded', 'updatedAt'])
+        && data.seeded is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role is string && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'collectiveName', 'promoBannerEnabled', 'promoBannerText',
+          'navLabels', 'about', 'footerNote', 'contactEmail',
+          'brands', 'homepageSections', 'featuredCollectionIds',
+          'seo', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'collectiveName', 'promoBannerEnabled', 'promoBannerText',
+          'navLabels', 'about', 'footerNote', 'contactEmail',
+          'brands', 'homepageSections', 'featuredCollectionIds',
+          'seo', 'delivery', 'sizeCharts', 'updatedAt'
+        ])
+        && data.collectiveName is string && data.collectiveName.size() >= 1 && data.collectiveName.size() <= 120
+        && data.promoBannerEnabled is bool
+        && data.promoBannerText is string && data.promoBannerText.size() <= 240
+        && data.navLabels is map && data.navLabels.keys().size() <= 12
+        && data.about is map && data.about.keys().size() <= 8
+        && data.footerNote is string && data.footerNote.size() <= 240
+        && data.contactEmail is string && data.contactEmail.size() <= 200
+        && data.brands is map && data.brands.keys().hasOnly(['hellbound', 'glasskin', 'draken'])
+        && data.homepageSections is list && data.homepageSections.size() <= 20
+        && isValidShortStringList(data.featuredCollectionIds, 24, 128)
+        && data.seo is map && data.seo.keys().size() <= 16
+        && (!('delivery' in data) || (data.delivery is map && data.delivery.keys().size() <= 12))
+        && (!('sizeCharts' in data) || (data.sizeCharts is map && data.sizeCharts.keys().size() <= 12))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDesignCollection(data) {
+      return data.keys().hasAll([
+          'primaryBrand', 'name', 'shortLabel', 'japaneseTitle', 'category',
+          'tagline', 'description', 'editionNote', 'accentHex',
+          'recommendedSilhouette', 'defaultColorName', 'coverImageUrl',
+          'frontArtworkUrl', 'backArtworkUrl', 'sleeveArtworkUrl',
+          'order', 'visible', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'primaryBrand', 'name', 'shortLabel', 'japaneseTitle', 'category',
+          'tagline', 'description', 'editionNote', 'accentHex',
+          'recommendedSilhouette', 'defaultColorName', 'coverImageUrl',
+          'frontArtworkUrl', 'backArtworkUrl', 'sleeveArtworkUrl',
+          'order', 'visible', 'featured',
+          'compareAtPriceNpr', 'fabricDetails', 'fitNotes', 'printingDetails',
+          'careInstructions', 'shippingInfo', 'returnsInfo',
+          'galleryPhotos', 'availableSizes', 'availableColors', 'availableTypes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.primaryBrand is string && data.primaryBrand in ['hellbound', 'draken']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.shortLabel is string && data.shortLabel.size() >= 1 && data.shortLabel.size() <= 60
+        && data.japaneseTitle is string && data.japaneseTitle.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.tagline is string && data.tagline.size() <= 200
+        && data.description is string && data.description.size() <= 1500
+        && data.editionNote is string && data.editionNote.size() <= 300
+        && data.accentHex is string && data.accentHex.size() >= 4 && data.accentHex.size() <= 20
+        && data.recommendedSilhouette is string && data.recommendedSilhouette in [
+          'tshirt', 'oversized-tee', 'hoodie', 'oversized-hoodie', 'cropped-hoodie',
+          'sweatshirt', 'longsleeve', 'polo'
+        ]
+        && data.defaultColorName is string && data.defaultColorName.size() >= 1 && data.defaultColorName.size() <= 60
+        && data.coverImageUrl is string && data.coverImageUrl.size() <= 500
+        && data.frontArtworkUrl is string && data.frontArtworkUrl.size() <= 500
+        && data.backArtworkUrl is string && data.backArtworkUrl.size() <= 500
+        && data.sleeveArtworkUrl is string && data.sleeveArtworkUrl.size() <= 500
+        && data.order is number && data.order >= -100 && data.order <= 1000
+        && data.visible is bool
+        && data.featured is bool
+        && (!('compareAtPriceNpr' in data) || (data.compareAtPriceNpr is number && data.compareAtPriceNpr >= 0 && data.compareAtPriceNpr <= 10000000))
+        && (!('fabricDetails' in data) || (data.fabricDetails is string && data.fabricDetails.size() <= 2000))
+        && (!('fitNotes' in data) || (data.fitNotes is string && data.fitNotes.size() <= 1500))
+        && (!('printingDetails' in data) || (data.printingDetails is string && data.printingDetails.size() <= 1500))
+        && (!('careInstructions' in data) || (data.careInstructions is string && data.careInstructions.size() <= 1500))
+        && (!('shippingInfo' in data) || (data.shippingInfo is string && data.shippingInfo.size() <= 1500))
+        && (!('returnsInfo' in data) || (data.returnsInfo is string && data.returnsInfo.size() <= 1500))
+        && (!('galleryPhotos' in data) || isValidUrlList(data.galleryPhotos, 10))
+        && (!('availableSizes' in data) || isValidShortStringList(data.availableSizes, 12, 40))
+        && (!('availableColors' in data) || isValidShortStringList(data.availableColors, 20, 60))
+        && (!('availableTypes' in data) || isValidShortStringList(data.availableTypes, 12, 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderItem(item) {
+      return item is map
+        && item.keys().hasAll(['productId', 'brand', 'name', 'size', 'color', 'quantity', 'unitPriceNpr'])
+        && item.keys().hasOnly(['productId', 'brand', 'name', 'size', 'color', 'quantity', 'unitPriceNpr'])
+        && item.productId is string && item.productId.size() >= 1 && item.productId.size() <= 128
+        && item.brand is string && item.brand in ['hellbound', 'glasskin', 'draken']
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 180
+        && item.size is string && item.size.size() >= 1 && item.size.size() <= 40
+        && item.color is string && item.color.size() >= 1 && item.color.size() <= 60
+        && item.quantity is number && item.quantity >= 1 && item.quantity <= 50
+        && item.unitPriceNpr is number && item.unitPriceNpr >= 0 && item.unitPriceNpr <= 10000000;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'customerName', 'phone', 'email', 'address',
+          'items', 'subtotalNpr', 'discountNpr', 'couponCode', 'totalNpr',
+          'paymentMethod', 'paymentStatus', 'status', 'stockDeducted',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'customerName', 'phone', 'email', 'address',
+          'items', 'subtotalNpr', 'discountNpr', 'couponCode', 'totalNpr',
+          'paymentMethod', 'paymentStatus', 'status', 'stockDeducted',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30
+        && data.email is string && data.email.size() <= 200
+        && data.address is string && data.address.size() >= 2 && data.address.size() <= 300
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
+        && isValidOrderItem(data.items[0])
+        && data.subtotalNpr is number && data.subtotalNpr >= 0 && data.subtotalNpr <= 50000000
+        && data.discountNpr is number && data.discountNpr >= 0 && data.discountNpr <= data.subtotalNpr
+        && data.couponCode is string && data.couponCode.size() <= 40
+        && data.totalNpr is number && data.totalNpr >= 0 && data.totalNpr <= 50000000
+        && data.totalNpr == data.subtotalNpr - data.discountNpr
+        && data.paymentMethod is string && data.paymentMethod in ['cod', 'esewa', 'khalti', 'bank', 'whatsapp']
+        && data.paymentStatus is string && data.paymentStatus in ['unpaid', 'paid', 'refunded']
+        && data.status is string && data.status in ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled']
+        && data.stockDeducted is bool
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventory(data) {
+      return data.keys().hasAll([
+          'productId', 'productName', 'brand', 'color', 'size',
+          'stock', 'lowStockThreshold', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'productId', 'productName', 'brand', 'color', 'size',
+          'stock', 'lowStockThreshold', 'updatedAt'
+        ])
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160
+        && data.brand is string && data.brand in ['hellbound', 'glasskin', 'draken']
+        && data.color is string && data.color.size() >= 1 && data.color.size() <= 60
+        && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
+        && data.stock is number && data.stock >= 0 && data.stock <= 100000
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDiscount(data) {
+      return data.keys().hasAll([
+          'code', 'description', 'type', 'value', 'minPurchaseNpr',
+          'maxUses', 'usedCount', 'expiresAt', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'description', 'type', 'value', 'minPurchaseNpr',
+          'maxUses', 'usedCount', 'expiresAt', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 40
+        && data.description is string && data.description.size() <= 200
+        && data.type is string && data.type in ['fixed', 'percent']
+        && data.value is number && data.value > 0 && data.value <= 1000000
+        && (data.type != 'percent' || data.value <= 100)
+        && data.minPurchaseNpr is number && data.minPurchaseNpr >= 0 && data.minPurchaseNpr <= 10000000
+        && data.maxUses is number && data.maxUses >= 0 && data.maxUses <= 1000000
+        && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 1000000
+        && data.expiresAt is string && data.expiresAt.size() <= 40
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLookbookItem(data) {
+      return data.keys().hasAll([
+          'brand', 'title', 'category', 'caption', 'imageUrl',
+          'order', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brand', 'title', 'category', 'caption', 'imageUrl',
+          'order', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.brand is string && data.brand in ['hellbound', 'glasskin', 'draken']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.caption is string && data.caption.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
+        && data.order is number && data.order >= -100 && data.order <= 1000
+        && data.featured is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll([
+          'filename', 'url', 'label', 'category', 'brand',
+          'mimeType', 'sizeBytes', 'altText', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'filename', 'url', 'label', 'category', 'brand',
+          'mimeType', 'sizeBytes', 'altText', 'createdAt', 'updatedAt'
+        ])
+        && data.filename is string && data.filename.size() >= 1 && data.filename.size() <= 128
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 500
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.category is string && data.category in ['product', 'banner', 'collection', 'lookbook', 'logo', 'gallery', 'artwork', 'other']
+        && data.brand is string && data.brand in ['hellbound', 'glasskin', 'draken', 'collective']
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 60
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 20000000
+        && data.altText is string && data.altText.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'productId', 'brand', 'authorName', 'rating', 'title',
+          'comment', 'photoUrls', 'verifiedPurchase', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'productId', 'brand', 'authorName', 'rating', 'title',
+          'comment', 'photoUrls', 'verifiedPurchase', 'createdAt', 'updatedAt'
+        ])
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.brand is string && data.brand in ['hellbound', 'glasskin', 'draken']
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.title is string && data.title.size() <= 120
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1500
+        && isValidUrlList(data.photoUrls, 4)
+        && data.verifiedPurchase is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if resource.data.brand == 'hellbound'
+        || resource.data.brand == 'glasskin'
+        || resource.data.brand == 'draken';
+      allow create: if isSignedIn()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brand', 'name', 'description', 'category',
+          'priceNpr', 'discountedPriceNpr', 'images', 'sizes',
+          'colors', 'available', 'featured', 'story',
+          'svgVariant', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(productId) && isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if resource.data.brand == 'glasskin';
+      allow create: if isSignedIn()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'description', 'priceNpr',
+          'discountedPriceNpr', 'duration', 'includes',
+          'images', 'available', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(serviceId) && isAdmin();
+    }
+
+    match /portfolio/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if resource.data.brand == 'glasskin';
+      allow create: if isSignedIn()
+        && isValidId(itemId)
+        && isValidPortfolioItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(itemId)
+        && isValidPortfolioItem(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'caption', 'beforeImage',
+          'afterImage', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(itemId) && isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(bookingId) && isAdmin();
+    }
+
+    match /mockupTemplates/{templateId} {
+      allow get: if isValidId(templateId);
+      allow list: if resource.data.active == true || (isSignedIn() && isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(templateId)
+        && isValidMockupTemplate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(templateId)
+        && isValidMockupTemplate(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'silhouette', 'description', 'priceNpr',
+          'allowedFabrics', 'allowedColors', 'active', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(templateId) && isAdmin();
+    }
+
+    match /mockupProjects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(projectId)
+        && isValidMockupProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(projectId)
+        && isValidMockupProject(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brand', 'title', 'templateId', 'templateName',
+          'colorName', 'colorHex', 'fabric', 'priceNpr',
+          'frontArtworkUrl', 'backArtworkUrl', 'chestLogoUrl', 'sleeveArtworkUrl',
+          'frontTransform', 'backTransform', 'chestTransform', 'sleeveTransform',
+          'studioScene', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(projectId) && isAdmin();
+    }
+
+    match /meta/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if resource.data.seeded is bool;
+      allow create: if isSignedIn()
+        && isValidId(docId)
+        && isValidCatalogMeta(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(docId)
+        && isValidCatalogMeta(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(docId) && isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isSignedIn() && isValidId(uid) && isAdmin();
+    }
+
+    match /siteConfig/{docId} {
+      allow get: if isValidId(docId) && (docId == 'live' || (docId == 'draft' && isSignedIn() && isAdmin()));
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(docId)
+        && docId in ['live', 'draft']
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(docId)
+        && docId in ['live', 'draft']
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'collectiveName', 'promoBannerEnabled', 'promoBannerText',
+          'navLabels', 'about', 'footerNote', 'contactEmail',
+          'brands', 'homepageSections', 'featuredCollectionIds',
+          'seo', 'delivery', 'sizeCharts', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(docId) && docId in ['draft'] && isAdmin();
+    }
+
+    match /collections/{collectionId} {
+      allow get: if isValidId(collectionId) && (resource.data.visible == true || (isSignedIn() && isAdmin()));
+      allow list: if resource.data.visible == true || (isSignedIn() && isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(collectionId)
+        && isValidDesignCollection(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(collectionId)
+        && isValidDesignCollection(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'primaryBrand', 'name', 'shortLabel', 'japaneseTitle', 'category',
+          'tagline', 'description', 'editionNote', 'accentHex',
+          'recommendedSilhouette', 'defaultColorName', 'coverImageUrl',
+          'frontArtworkUrl', 'backArtworkUrl', 'sleeveArtworkUrl',
+          'order', 'visible', 'featured',
+          'compareAtPriceNpr', 'fabricDetails', 'fitNotes', 'printingDetails',
+          'careInstructions', 'shippingInfo', 'returnsInfo',
+          'galleryPhotos', 'availableSizes', 'availableColors', 'availableTypes',
+          'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(collectionId) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().status == 'pending'
+        && incoming().paymentStatus == 'unpaid'
+        && incoming().stockDeducted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'paymentStatus', 'paymentMethod', 'stockDeducted', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(orderId) && isAdmin();
+    }
+
+    match /inventory/{variantKey} {
+      allow get: if isValidId(variantKey);
+      allow list: if resource.data.brand in ['hellbound', 'glasskin', 'draken'];
+      allow create: if isSignedIn()
+        && isValidId(variantKey)
+        && isValidInventory(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(variantKey)
+        && isValidInventory(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'productName', 'stock', 'lowStockThreshold', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(variantKey) && isAdmin();
+    }
+
+    match /discounts/{codeId} {
+      allow get: if isValidId(codeId);
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(codeId)
+        && isValidDiscount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(codeId)
+        && isValidDiscount(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'description', 'type', 'value', 'minPurchaseNpr',
+          'maxUses', 'usedCount', 'expiresAt', 'active', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(codeId) && isAdmin();
+    }
+
+    match /lookbook/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if resource.data.brand in ['hellbound', 'glasskin', 'draken'];
+      allow create: if isSignedIn()
+        && isValidId(itemId)
+        && isValidLookbookItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(itemId)
+        && isValidLookbookItem(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brand', 'title', 'category', 'caption', 'imageUrl',
+          'order', 'featured', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(itemId) && isAdmin();
+    }
+
+    match /media/{mediaId} {
+      allow get: if isSignedIn() && isValidId(mediaId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'category', 'brand', 'altText', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(mediaId) && isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.brand in ['hellbound', 'glasskin', 'draken'];
+      allow create: if isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().verifiedPurchase == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'verifiedPurchase', 'title', 'comment', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(reviewId) && isAdmin();
+    }
+  }
+}

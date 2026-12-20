@@ -1,0 +1,2388 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  User,
+  confirmPasswordReset,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  ADMIN_EMAIL,
+  OperationType,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+} from '../firebase';
+import { DEFAULT_SITE_CONFIG, mergeSiteConfig } from '../data/defaultSiteConfig';
+import { DESIGN_COLLECTIONS } from '../data/designCollections';
+import { STARTER_MOCKUP_TEMPLATES } from '../data/mockupConfig';
+import { STARTER_PORTFOLIO, STARTER_PRODUCTS, STARTER_SERVICES } from '../data/seedCatalog';
+import { getDefaultStudioScene } from '../data/studioEnvironments';
+import {
+  ActivePage,
+  AdminUserRecord,
+  BookingEnquiry,
+  BookingStatus,
+  BrandId,
+  CartItem,
+  DesignCollectionRecord,
+  DiscountCoupon,
+  InventoryRecord,
+  LookbookItem,
+  MakeupService,
+  MediaAsset,
+  MockupProject,
+  MockupTemplate,
+  OrderItem,
+  OrderRecord,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  PortfolioItem,
+  Product,
+  ProductReview,
+  SiteConfig,
+} from '../types/store';
+import {
+  UnifiedDesignCollection,
+  buildUnifiedCollections,
+  makeInventoryKey,
+  toCollectionRecord,
+} from '../utils/designAdapter';
+
+const CART_STORAGE_KEY = 'three_doors_cart_v1';
+const LOCAL_PROJECTS_KEY = 'three_doors_mockup_projects_v1';
+const WISHLIST_STORAGE_KEY = 'three_doors_wishlist_v1';
+const RECENTLY_VIEWED_KEY = 'three_doors_recent_v1';
+
+interface UploadedFileResult {
+  filename: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+interface StoreContextValue {
+  activePage: ActivePage;
+  selectedProductId: string | null;
+  selectedDesignId: string | null;
+  navigate: (page: ActivePage, productId?: string | null) => void;
+  // Live Catalog
+  products: Product[];
+  services: MakeupService[];
+  portfolio: PortfolioItem[];
+  bookings: BookingEnquiry[];
+  catalogSeeded: boolean;
+  loadingCatalog: boolean;
+  // CMS & Draft Preview
+  liveSiteConfig: SiteConfig;
+  draftSiteConfig: SiteConfig | null;
+  effectiveSiteConfig: SiteConfig;
+  hasDraftChanges: boolean;
+  previewDraftMode: boolean;
+  setPreviewDraftMode: (enabled: boolean) => void;
+  saveDraftConfig: (config: SiteConfig) => Promise<void>;
+  publishDraftConfig: (configOverride?: SiteConfig) => Promise<void>;
+  discardDraftConfig: () => Promise<void>;
+  // Collections
+  cloudCollections: DesignCollectionRecord[];
+  designCollections: UnifiedDesignCollection[];
+  allDesignCollections: UnifiedDesignCollection[];
+  saveCollection: (
+    col: Omit<DesignCollectionRecord, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => Promise<void>;
+  deleteCollection: (collectionId: string) => Promise<void>;
+  reorderCollections: (orderedIds: string[]) => Promise<void>;
+  seedStarterCollectionsToCloud: () => Promise<void>;
+  // Orders
+  orders: OrderRecord[];
+  submitOrder: (payload: {
+    customerName: string;
+    phone: string;
+    email: string;
+    address: string;
+    items: OrderItem[];
+    subtotalNpr: number;
+    discountNpr: number;
+    couponCode: string;
+    paymentMethod: PaymentMethod;
+    notes: string;
+  }) => Promise<OrderRecord>;
+  updateOrder: (
+    orderId: string,
+    updates: {
+      status?: OrderStatus;
+      paymentStatus?: PaymentStatus;
+      paymentMethod?: PaymentMethod;
+      notes?: string;
+    },
+    deductInventoryNow?: boolean
+  ) => Promise<void>;
+  deleteOrder: (orderId: string) => Promise<void>;
+  // Inventory
+  inventory: InventoryRecord[];
+  getStockForVariant: (productId: string, color: string, size: string) => number | null;
+  getInventoryRecordForVariant: (productId: string, color: string, size: string) => InventoryRecord | null;
+  saveInventoryItem: (item: Omit<InventoryRecord, 'id' | 'updatedAt'>) => Promise<void>;
+  deleteInventoryItem: (variantKey: string) => Promise<void>;
+  // Reviews
+  reviews: ProductReview[];
+  uploadReviewPhoto: (file: File) => Promise<string>;
+  submitReview: (payload: {
+    productId: string;
+    brand: BrandId;
+    authorName: string;
+    rating: number;
+    title: string;
+    comment: string;
+    photoUrls: string[];
+  }) => Promise<ProductReview>;
+  updateReview: (
+    reviewId: string,
+    updates: { verifiedPurchase?: boolean; title?: string; comment?: string }
+  ) => Promise<void>;
+  deleteReview: (reviewId: string) => Promise<void>;
+  // Discounts
+  discounts: DiscountCoupon[];
+  validateCoupon: (
+    codeRaw: string,
+    subtotalNpr: number
+  ) => Promise<{ valid: boolean; coupon?: DiscountCoupon; discountNpr: number; error?: string }>;
+  saveDiscount: (coupon: Omit<DiscountCoupon, 'id' | 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
+  deleteDiscount: (codeId: string) => Promise<void>;
+  // Lookbook
+  lookbook: LookbookItem[];
+  saveLookbookItem: (item: Omit<LookbookItem, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
+  deleteLookbookItem: (itemId: string) => Promise<void>;
+  // Media Library
+  mediaAssets: MediaAsset[];
+  uploadImageFile: (file: File) => Promise<string>;
+  uploadMediaAsset: (
+    file: File,
+    meta?: { label?: string; category?: MediaAsset['category']; brand?: MediaAsset['brand']; altText?: string }
+  ) => Promise<MediaAsset>;
+  updateMediaAssetMeta: (
+    mediaId: string,
+    updates: Pick<MediaAsset, 'label' | 'category' | 'brand' | 'altText'>
+  ) => Promise<void>;
+  deleteMediaAsset: (asset: MediaAsset) => Promise<void>;
+  uploadDesignAsset: (file: File) => Promise<string>;
+  // Auth & Admins
+  authReady: boolean;
+  user: User | null;
+  isAdmin: boolean;
+  admins: AdminUserRecord[];
+  signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  confirmResetCode: (oobCode: string, newPassword: string) => Promise<void>;
+  sendAdminVerificationEmail: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+  addAdminUser: (uid: string, email: string) => Promise<void>;
+  removeAdminUser: (uid: string) => Promise<void>;
+  // Core Store CRUD
+  refreshCatalog: () => Promise<void>;
+  refreshAdminData: () => Promise<void>;
+  seedStarterCatalogToCloud: () => Promise<void>;
+  saveProduct: (product: Omit<Product, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
+  deleteProduct: (productId: string) => Promise<void>;
+  saveService: (service: Omit<MakeupService, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
+  deleteService: (serviceId: string) => Promise<void>;
+  savePortfolioItem: (
+    item: Omit<PortfolioItem, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => Promise<void>;
+  deletePortfolioItem: (itemId: string) => Promise<void>;
+  submitBooking: (booking: Omit<BookingEnquiry, 'id' | 'status' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  // Cart, Wishlist & UI
+  cart: CartItem[];
+  cartOpen: boolean;
+  setCartOpen: (open: boolean) => void;
+  searchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
+  wishlistIds: string[];
+  wishlistOpen: boolean;
+  setWishlistOpen: (open: boolean) => void;
+  toggleWishlist: (itemId: string) => void;
+  isWishlisted: (itemId: string) => boolean;
+  recentlyViewedIds: string[];
+  trackRecentlyViewed: (itemId: string) => void;
+  addToCart: (item: Omit<CartItem, 'key'>) => void;
+  updateCartQty: (key: string, quantity: number) => void;
+  removeFromCart: (key: string) => void;
+  clearCart: () => void;
+  cartCount: number;
+  cartTotalNpr: number;
+  // Mockup Templates & Projects
+  mockupTemplates: MockupTemplate[];
+  mockupProjects: MockupProject[];
+  saveMockupTemplate: (
+    tpl: Omit<MockupTemplate, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => Promise<void>;
+  deleteMockupTemplate: (templateId: string) => Promise<void>;
+  saveMockupProject: (
+    project: Omit<MockupProject, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => Promise<void>;
+  deleteMockupProject: (projectId: string) => Promise<void>;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+function parseHashRoute(): { page: ActivePage; productId: string | null } {
+  const hash = window.location.hash.replace(/^#\/?/, '');
+  if (!hash) return { page: 'landing', productId: null };
+  if (hash.startsWith('product/')) {
+    const id = hash.slice('product/'.length).trim();
+    return id ? { page: 'product', productId: id } : { page: 'landing', productId: null };
+  }
+  if (hash.startsWith('design/')) {
+    const id = hash.slice('design/'.length).trim();
+    return id ? { page: 'design', productId: id } : { page: 'draken', productId: null };
+  }
+  const clean = hash.split('?')[0];
+  const validPages: ActivePage[] = ['hellbound', 'glasskin', 'draken', 'about', 'admin'];
+  if (validPages.includes(clean as ActivePage)) {
+    return { page: clean as ActivePage, productId: null };
+  }
+  return { page: 'landing', productId: null };
+}
+
+function makeSafeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function sanitizeCouponId(code: string): string {
+  return code
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+}
+
+function setMetaTag(selector: string, attribute: 'name' | 'property', key: string, content: string) {
+  if (!content) return;
+  let el = document.querySelector<HTMLMetaElement>(selector);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attribute, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const maxDim = 1400;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const mime =
+          file.type === 'image/png' ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+        const dataUrl = canvas.toDataURL(mime, 0.86);
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function serializeSiteConfigPayload(config: SiteConfig) {
+  const cleanStr = (v: unknown, max: number) =>
+    typeof v === 'string' ? v.trim().slice(0, max) : '';
+
+  const cleanBrand = (b: SiteConfig['brands'][BrandId]) => ({
+    name: cleanStr(b.name, 100),
+    shortName: cleanStr(b.shortName, 40),
+    kicker: cleanStr(b.kicker, 100),
+    tagline: cleanStr(b.tagline, 180),
+    buttonLabel: cleanStr(b.buttonLabel, 60),
+    description: cleanStr(b.description, 1200),
+    detailText: cleanStr(b.detailText, 160),
+    logoUrl: cleanStr(b.logoUrl, 500),
+    doorImage: cleanStr(b.doorImage, 500),
+    heroImage: cleanStr(b.heroImage, 500),
+    heroHeadline: cleanStr(b.heroHeadline, 160),
+    heroKicker: cleanStr(b.heroKicker, 140),
+    heroPrimaryCta: cleanStr(b.heroPrimaryCta, 80),
+    heroSecondaryCta: cleanStr(b.heroSecondaryCta, 80),
+    manifestoKicker: cleanStr(b.manifestoKicker, 100),
+    manifestoHeadline: cleanStr(b.manifestoHeadline, 180),
+    manifestoBody: cleanStr(b.manifestoBody, 1500),
+    manifestoImage: cleanStr(b.manifestoImage, 500),
+    instagramHandle: cleanStr(b.instagramHandle, 80),
+    instagramUrl: cleanStr(b.instagramUrl, 300),
+    facebookUrl: cleanStr(b.facebookUrl, 300),
+    whatsappNumber: cleanStr(b.whatsappNumber, 30).replace(/[^0-9]/g, ''),
+    email: cleanStr(b.email, 160),
+    location: cleanStr(b.location, 200),
+    accentHex: cleanStr(b.accentHex, 20),
+  });
+
+  return {
+    collectiveName: cleanStr(config.collectiveName, 120) || 'Three Doors Collective',
+    promoBannerEnabled: Boolean(config.promoBannerEnabled),
+    promoBannerText: cleanStr(config.promoBannerText, 240),
+    navLabels: {
+      about: cleanStr(config.navLabels.about, 40) || 'About Us',
+      admin: cleanStr(config.navLabels.admin, 40) || 'Admin',
+      designCollection: cleanStr(config.navLabels.designCollection, 40) || 'Design Collection',
+      culture: cleanStr(config.navLabels.culture, 40) || 'Culture',
+      mythology: cleanStr(config.navLabels.mythology, 40) || 'Mythology',
+    },
+    about: {
+      kicker: cleanStr(config.about.kicker, 120),
+      headline: cleanStr(config.about.headline, 200),
+      body: cleanStr(config.about.body, 2000),
+    },
+    footerNote: cleanStr(config.footerNote, 240),
+    contactEmail: cleanStr(config.contactEmail, 200),
+    brands: {
+      hellbound: cleanBrand(config.brands.hellbound),
+      glasskin: cleanBrand(config.brands.glasskin),
+      draken: cleanBrand(config.brands.draken),
+    },
+    homepageSections: config.homepageSections.slice(0, 20).map((s, idx) => ({
+      id: s.id,
+      label: cleanStr(s.label, 80),
+      visible: Boolean(s.visible),
+      order: Number.isFinite(s.order) ? s.order : idx,
+    })),
+    featuredCollectionIds: config.featuredCollectionIds
+      .filter((id) => typeof id === 'string' && id.trim().length > 0)
+      .slice(0, 24),
+    seo: {
+      siteTitle: cleanStr(config.seo.siteTitle, 160),
+      metaDescription: cleanStr(config.seo.metaDescription, 320),
+      keywords: cleanStr(config.seo.keywords, 300),
+      ogImageUrl: cleanStr(config.seo.ogImageUrl, 500),
+      hellboundTitle: cleanStr(config.seo.hellboundTitle, 160),
+      hellboundDescription: cleanStr(config.seo.hellboundDescription, 320),
+      drakenTitle: cleanStr(config.seo.drakenTitle, 160),
+      drakenDescription: cleanStr(config.seo.drakenDescription, 320),
+      glasskinTitle: cleanStr(config.seo.glasskinTitle, 160),
+      glasskinDescription: cleanStr(config.seo.glasskinDescription, 320),
+    },
+  };
+}
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const initialRoute = parseHashRoute();
+  const [activePage, setActivePage] = useState<ActivePage>(initialRoute.page);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(initialRoute.productId);
+
+  const [cloudProducts, setCloudProducts] = useState<Product[]>([]);
+  const [cloudServices, setCloudServices] = useState<MakeupService[]>([]);
+  const [cloudPortfolio, setCloudPortfolio] = useState<PortfolioItem[]>([]);
+  const [cloudMockupTemplates, setCloudMockupTemplates] = useState<MockupTemplate[]>([]);
+  const [cloudMockupProjects, setCloudMockupProjects] = useState<MockupProject[]>([]);
+  const [cloudCollections, setCloudCollections] = useState<DesignCollectionRecord[]>([]);
+  const [inventory, setInventory] = useState<InventoryRecord[]>([]);
+  const [lookbook, setLookbook] = useState<LookbookItem[]>([]);
+  const [liveSiteConfig, setLiveSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [draftSiteConfig, setDraftSiteConfig] = useState<SiteConfig | null>(null);
+  const [previewDraftMode, setPreviewDraftMode] = useState(false);
+
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [discounts, setDiscounts] = useState<DiscountCoupon[]>([]);
+  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [admins, setAdmins] = useState<AdminUserRecord[]>([]);
+
+  const [localMockupProjects, setLocalMockupProjects] = useState<MockupProject[]>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_PROJECTS_KEY);
+      if (raw) return JSON.parse(raw) as MockupProject[];
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [bookings, setBookings] = useState<BookingEnquiry[]>([]);
+  const [catalogSeeded, setCatalogSeeded] = useState(false);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAdminDoc, setIsAdminDoc] = useState(false);
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(CART_STORAGE_KEY);
+      if (raw) return JSON.parse(raw) as CartItem[];
+    } catch {
+      // ignore invalid storage
+    }
+    return [];
+  });
+  const [cartOpen, setCartOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(WISHLIST_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(RECENTLY_VIEWED_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // ignore quota error
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlistIds));
+    } catch {
+      // ignore quota error
+    }
+  }, [wishlistIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(recentlyViewedIds));
+    } catch {
+      // ignore quota error
+    }
+  }, [recentlyViewedIds]);
+
+  const toggleWishlist = useCallback((itemId: string) => {
+    setWishlistIds((prev) =>
+      prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [itemId, ...prev].slice(0, 40)
+    );
+  }, []);
+
+  const isWishlisted = useCallback(
+    (itemId: string) => wishlistIds.includes(itemId),
+    [wishlistIds]
+  );
+
+  const trackRecentlyViewed = useCallback((itemId: string) => {
+    if (!itemId) return;
+    setRecentlyViewedIds((prev) => [itemId, ...prev.filter((id) => id !== itemId)].slice(0, 12));
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseHashRoute();
+      setActivePage(next.page);
+      setSelectedProductId(next.productId);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const navigate = useCallback((page: ActivePage, productId: string | null = null) => {
+    setActivePage(page);
+    setSelectedProductId(productId);
+    const targetHash =
+      page === 'landing'
+        ? '#/'
+        : page === 'product' && productId
+          ? `#/product/${productId}`
+          : page === 'design' && productId
+            ? `#/design/${productId}`
+            : `#/${page}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const isAdmin = useMemo(() => {
+    if (!user || !user.emailVerified) return false;
+    if (user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) return true;
+    return isAdminDoc;
+  }, [user, isAdminDoc]);
+
+  const effectiveSiteConfig = useMemo(
+    () => (isAdmin && previewDraftMode && draftSiteConfig ? draftSiteConfig : liveSiteConfig),
+    [isAdmin, previewDraftMode, draftSiteConfig, liveSiteConfig]
+  );
+
+  const hasDraftChanges = useMemo(() => Boolean(draftSiteConfig), [draftSiteConfig]);
+
+  // Dynamic runtime SEO sync across routes
+  useEffect(() => {
+    const seo = effectiveSiteConfig.seo;
+    let title = seo.siteTitle || DEFAULT_SITE_CONFIG.seo.siteTitle;
+    let desc = seo.metaDescription || DEFAULT_SITE_CONFIG.seo.metaDescription;
+    if (activePage === 'hellbound') {
+      title = seo.hellboundTitle || title;
+      desc = seo.hellboundDescription || desc;
+    } else if (activePage === 'draken') {
+      title = seo.drakenTitle || title;
+      desc = seo.drakenDescription || desc;
+    } else if (activePage === 'glasskin') {
+      title = seo.glasskinTitle || title;
+      desc = seo.glasskinDescription || desc;
+    } else if (activePage === 'admin') {
+      title = `Admin Dashboard — ${effectiveSiteConfig.collectiveName}`;
+    }
+    document.title = title;
+    setMetaTag('meta[name="description"]', 'name', 'description', desc);
+    setMetaTag('meta[name="keywords"]', 'name', 'keywords', seo.keywords || '');
+    setMetaTag('meta[property="og:title"]', 'property', 'og:title', title);
+    setMetaTag('meta[property="og:description"]', 'property', 'og:description', desc);
+    if (seo.ogImageUrl) {
+      setMetaTag('meta[property="og:image"]', 'property', 'og:image', seo.ogImageUrl);
+    }
+  }, [activePage, effectiveSiteConfig]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      if (nextUser && nextUser.emailVerified) {
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', nextUser.uid));
+          setIsAdminDoc(adminSnap.exists());
+        } catch {
+          setIsAdminDoc(false);
+        }
+      } else {
+        setIsAdminDoc(false);
+        setPreviewDraftMode(false);
+      }
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const refreshCatalog = useCallback(async () => {
+    setLoadingCatalog(true);
+    try {
+      const templatesQuery = isAdmin
+        ? query(collection(db, 'mockupTemplates'), limit(50))
+        : query(collection(db, 'mockupTemplates'), where('active', '==', true), limit(50));
+
+      const collectionsQuery = isAdmin
+        ? query(collection(db, 'collections'), limit(100))
+        : query(collection(db, 'collections'), where('visible', '==', true), limit(100));
+
+      const [
+        metaSnap,
+        liveCfgSnap,
+        hbSnap,
+        gkSnap,
+        drSnap,
+        servSnap,
+        portSnap,
+        tplSnap,
+        colSnap,
+        invHbSnap,
+        invGkSnap,
+        invDrSnap,
+        lookHbSnap,
+        lookGkSnap,
+        lookDrSnap,
+        revHbSnap,
+        revDrSnap,
+        revGkSnap,
+      ] = await Promise.all([
+        getDoc(doc(db, 'meta', 'catalog')),
+        getDoc(doc(db, 'siteConfig', 'live')),
+        getDocs(query(collection(db, 'products'), where('brand', '==', 'hellbound'), limit(100))),
+        getDocs(query(collection(db, 'products'), where('brand', '==', 'glasskin'), limit(100))),
+        getDocs(query(collection(db, 'products'), where('brand', '==', 'draken'), limit(100))),
+        getDocs(query(collection(db, 'services'), where('brand', '==', 'glasskin'), limit(100))),
+        getDocs(query(collection(db, 'portfolio'), where('brand', '==', 'glasskin'), limit(100))),
+        getDocs(templatesQuery),
+        getDocs(collectionsQuery),
+        getDocs(query(collection(db, 'inventory'), where('brand', '==', 'hellbound'), limit(200))),
+        getDocs(query(collection(db, 'inventory'), where('brand', '==', 'glasskin'), limit(200))),
+        getDocs(query(collection(db, 'inventory'), where('brand', '==', 'draken'), limit(200))),
+        getDocs(query(collection(db, 'lookbook'), where('brand', '==', 'hellbound'), limit(100))),
+        getDocs(query(collection(db, 'lookbook'), where('brand', '==', 'glasskin'), limit(100))),
+        getDocs(query(collection(db, 'lookbook'), where('brand', '==', 'draken'), limit(100))),
+        getDocs(query(collection(db, 'reviews'), where('brand', '==', 'hellbound'), limit(150))),
+        getDocs(query(collection(db, 'reviews'), where('brand', '==', 'draken'), limit(150))),
+        getDocs(query(collection(db, 'reviews'), where('brand', '==', 'glasskin'), limit(150))),
+      ]);
+
+      setCatalogSeeded(Boolean(metaSnap.exists() && metaSnap.data()?.seeded === true));
+      if (liveCfgSnap.exists()) {
+        setLiveSiteConfig(mergeSiteConfig(liveCfgSnap.data() as Partial<SiteConfig>));
+      } else {
+        setLiveSiteConfig(DEFAULT_SITE_CONFIG);
+      }
+      const allProdDocs = [...hbSnap.docs, ...gkSnap.docs, ...drSnap.docs];
+      setCloudProducts(
+        allProdDocs.map((d) => ({ ...(d.data() as Omit<Product, 'id'>), id: d.id }))
+      );
+      setCloudServices(
+        servSnap.docs.map((d) => ({ ...(d.data() as Omit<MakeupService, 'id'>), id: d.id }))
+      );
+      setCloudPortfolio(
+        portSnap.docs.map((d) => ({ ...(d.data() as Omit<PortfolioItem, 'id'>), id: d.id }))
+      );
+      setCloudMockupTemplates(
+        tplSnap.docs.map((d) => ({ ...(d.data() as Omit<MockupTemplate, 'id'>), id: d.id }))
+      );
+      setCloudCollections(
+        colSnap.docs.map((d) => ({ ...(d.data() as Omit<DesignCollectionRecord, 'id'>), id: d.id }))
+      );
+      setInventory(
+        [...invHbSnap.docs, ...invGkSnap.docs, ...invDrSnap.docs].map((d) => ({
+          ...(d.data() as Omit<InventoryRecord, 'id'>),
+          id: d.id,
+        }))
+      );
+      setLookbook(
+        [...lookHbSnap.docs, ...lookGkSnap.docs, ...lookDrSnap.docs]
+          .map((d) => ({ ...(d.data() as Omit<LookbookItem, 'id'>), id: d.id }))
+          .sort((a, b) => a.order - b.order)
+      );
+      setReviews(
+        [...revHbSnap.docs, ...revDrSnap.docs, ...revGkSnap.docs].map((d) => ({
+          ...(d.data() as Omit<ProductReview, 'id'>),
+          id: d.id,
+        }))
+      );
+    } catch (err) {
+      console.error('Failed loading catalog from Firestore:', err);
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    void refreshCatalog();
+  }, [refreshCatalog]);
+
+  const loadBookings = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setBookings([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'bookings'), limit(150)));
+      const list = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<BookingEnquiry, 'id'>), id: d.id }))
+        .sort((a, b) => {
+          const tA = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const tB = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return tB - tA;
+        });
+      setBookings(list);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'bookings');
+    }
+  }, [authReady, isAdmin]);
+
+  const loadOrders = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setOrders([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'orders'), limit(200)));
+      const list = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<OrderRecord, 'id'>), id: d.id }))
+        .sort((a, b) => {
+          const tA = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const tB = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return tB - tA;
+        });
+      setOrders(list);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'orders');
+    }
+  }, [authReady, isAdmin]);
+
+  const loadDiscounts = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setDiscounts([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'discounts'), limit(100)));
+      setDiscounts(
+        snap.docs.map((d) => ({ ...(d.data() as Omit<DiscountCoupon, 'id'>), id: d.id }))
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'discounts');
+    }
+  }, [authReady, isAdmin]);
+
+  const loadMediaAssets = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setMediaAssets([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'media'), limit(250)));
+      const list = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<MediaAsset, 'id'>), id: d.id }))
+        .sort((a, b) => {
+          const tA = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const tB = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return tB - tA;
+        });
+      setMediaAssets(list);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'media');
+    }
+  }, [authReady, isAdmin]);
+
+  const loadAdmins = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setAdmins([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'admins'), limit(50)));
+      setAdmins(
+        snap.docs.map((d) => ({ ...(d.data() as Omit<AdminUserRecord, 'uid'>), uid: d.id }))
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'admins');
+    }
+  }, [authReady, isAdmin]);
+
+  const loadDraftConfig = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setDraftSiteConfig(null);
+      return;
+    }
+    try {
+      const snap = await getDoc(doc(db, 'siteConfig', 'draft'));
+      if (snap.exists()) {
+        setDraftSiteConfig(mergeSiteConfig(snap.data() as Partial<SiteConfig>));
+      } else {
+        setDraftSiteConfig(null);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, 'siteConfig/draft');
+    }
+  }, [authReady, isAdmin]);
+
+  const loadMockupProjects = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setCloudMockupProjects([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'mockupProjects'), limit(100)));
+      const list = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<MockupProject, 'id'>), id: d.id }))
+        .sort((a, b) => {
+          const tA = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const tB = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return tB - tA;
+        });
+      setCloudMockupProjects(list);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'mockupProjects');
+    }
+  }, [authReady, isAdmin]);
+
+  const refreshAdminData = useCallback(async () => {
+    if (!authReady || !isAdmin) return;
+    await Promise.all([
+      loadBookings(),
+      loadOrders(),
+      loadDiscounts(),
+      loadMediaAssets(),
+      loadAdmins(),
+      loadDraftConfig(),
+      loadMockupProjects(),
+    ]);
+  }, [
+    authReady,
+    isAdmin,
+    loadBookings,
+    loadOrders,
+    loadDiscounts,
+    loadMediaAssets,
+    loadAdmins,
+    loadDraftConfig,
+    loadMockupProjects,
+  ]);
+
+  useEffect(() => {
+    if (authReady && isAdmin && (activePage === 'admin' || previewDraftMode)) {
+      void refreshAdminData();
+    }
+  }, [activePage, authReady, isAdmin, previewDraftMode, refreshAdminData]);
+
+  // Derived collections
+  const products = useMemo(() => {
+    if (catalogSeeded) return cloudProducts;
+    const byId = new Map<string, Product>();
+    for (const item of STARTER_PRODUCTS) byId.set(item.id, item);
+    for (const item of cloudProducts) byId.set(item.id, item);
+    return Array.from(byId.values());
+  }, [catalogSeeded, cloudProducts]);
+
+  const services = useMemo(() => {
+    if (catalogSeeded) return cloudServices;
+    const byId = new Map<string, MakeupService>();
+    for (const item of STARTER_SERVICES) byId.set(item.id, item);
+    for (const item of cloudServices) byId.set(item.id, item);
+    return Array.from(byId.values());
+  }, [catalogSeeded, cloudServices]);
+
+  const portfolio = useMemo(() => {
+    if (catalogSeeded) return cloudPortfolio;
+    const byId = new Map<string, PortfolioItem>();
+    for (const item of STARTER_PORTFOLIO) byId.set(item.id, item);
+    for (const item of cloudPortfolio) byId.set(item.id, item);
+    return Array.from(byId.values());
+  }, [catalogSeeded, cloudPortfolio]);
+
+  const mockupTemplates = useMemo(() => {
+    const byId = new Map<string, MockupTemplate>();
+    for (const tpl of STARTER_MOCKUP_TEMPLATES) byId.set(tpl.id, tpl);
+    for (const tpl of cloudMockupTemplates) byId.set(tpl.id, tpl);
+    return Array.from(byId.values());
+  }, [cloudMockupTemplates]);
+
+  const designCollections = useMemo(
+    () => buildUnifiedCollections(cloudCollections, false),
+    [cloudCollections]
+  );
+
+  const allDesignCollections = useMemo(
+    () => buildUnifiedCollections(cloudCollections, true),
+    [cloudCollections]
+  );
+
+  const mockupProjects = useMemo(() => {
+    if (isAdmin && cloudMockupProjects.length > 0) {
+      const ids = new Set(cloudMockupProjects.map((p) => p.id));
+      return [...cloudMockupProjects, ...localMockupProjects.filter((p) => !ids.has(p.id))];
+    }
+    return isAdmin ? cloudMockupProjects : localMockupProjects;
+  }, [isAdmin, cloudMockupProjects, localMockupProjects]);
+
+  // --- Auth helpers ---
+  const signInWithGoogle = useCallback(async () => {
+    await signInWithPopup(auth, googleProvider);
+  }, []);
+
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  }, []);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
+  }, []);
+
+  const confirmResetCode = useCallback(async (oobCode: string, newPassword: string) => {
+    await confirmPasswordReset(auth, oobCode.trim(), newPassword);
+  }, []);
+
+  const sendAdminVerificationEmail = useCallback(async () => {
+    if (!auth.currentUser) throw new Error('Not signed in.');
+    await sendEmailVerification(auth.currentUser);
+  }, []);
+
+  const signOutUser = useCallback(async () => {
+    setPreviewDraftMode(false);
+    await signOut(auth);
+  }, []);
+
+  const addAdminUser = useCallback(
+    async (uid: string, email: string) => {
+      const safeUid = uid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!safeUid) throw new Error('Valid Firebase Auth UID is required.');
+      try {
+        await setDoc(doc(db, 'admins', safeUid), {
+          email: email.trim().toLowerCase(),
+          role: 'admin',
+          createdAt: serverTimestamp(),
+        });
+        await loadAdmins();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `admins/${safeUid}`);
+      }
+    },
+    [loadAdmins]
+  );
+
+  const removeAdminUser = useCallback(
+    async (uid: string) => {
+      const safeUid = uid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      try {
+        await deleteDoc(doc(db, 'admins', safeUid));
+        await loadAdmins();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `admins/${safeUid}`);
+      }
+    },
+    [loadAdmins]
+  );
+
+  // --- Draft / Preview / Publish CMS ---
+  const saveDraftConfig = useCallback(async (config: SiteConfig) => {
+    try {
+      const payload = serializeSiteConfigPayload(config);
+      await setDoc(doc(db, 'siteConfig', 'draft'), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+      setDraftSiteConfig(mergeSiteConfig(payload));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'siteConfig/draft');
+    }
+  }, []);
+
+  const publishDraftConfig = useCallback(
+    async (configOverride?: SiteConfig) => {
+      const target = configOverride ?? draftSiteConfig ?? liveSiteConfig;
+      try {
+        const payload = serializeSiteConfigPayload(target);
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'siteConfig', 'live'), {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        if (draftSiteConfig) {
+          batch.delete(doc(db, 'siteConfig', 'draft'));
+        }
+        await batch.commit();
+        setLiveSiteConfig(mergeSiteConfig(payload));
+        setDraftSiteConfig(null);
+        setPreviewDraftMode(false);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'siteConfig/live');
+      }
+    },
+    [draftSiteConfig, liveSiteConfig]
+  );
+
+  const discardDraftConfig = useCallback(async () => {
+    try {
+      if (draftSiteConfig) {
+        await deleteDoc(doc(db, 'siteConfig', 'draft'));
+      }
+      setDraftSiteConfig(null);
+      setPreviewDraftMode(false);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'siteConfig/draft');
+    }
+  }, [draftSiteConfig]);
+
+  // --- Design Collections CRUD ---
+  const seedStarterCollectionsToCloud = useCallback(async () => {
+    try {
+      const batch = writeBatch(db);
+      DESIGN_COLLECTIONS.forEach((d, idx) => {
+        if (!cloudCollections.some((c) => c.id === d.id)) {
+          const { id, ...fields } = toCollectionRecord(d, idx);
+          batch.set(doc(db, 'collections', id), {
+            ...fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+      await batch.commit();
+      await refreshCatalog();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'collections');
+    }
+  }, [cloudCollections, refreshCatalog]);
+
+  const saveCollection = useCallback(
+    async (col: Omit<DesignCollectionRecord, 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = isNew
+        ? (col.id || makeSafeId('col')).replace(/[^a-zA-Z0-9_-]/g, '')
+        : col.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const pathStr = `collections/${id}`;
+      try {
+        const sanitized = {
+          primaryBrand: col.primaryBrand,
+          name: col.name.trim().slice(0, 120),
+          shortLabel: (col.shortLabel || col.name).trim().slice(0, 60),
+          japaneseTitle: col.japaneseTitle.trim().slice(0, 80),
+          category: col.category.trim().slice(0, 60) || 'Streetwear',
+          tagline: col.tagline.trim().slice(0, 200),
+          description: col.description.trim().slice(0, 1500),
+          editionNote: col.editionNote.trim().slice(0, 300),
+          accentHex: col.accentHex.trim().slice(0, 20) || '#c9a24d',
+          recommendedSilhouette: col.recommendedSilhouette,
+          defaultColorName: col.defaultColorName.trim().slice(0, 60) || 'Obsidian Black',
+          coverImageUrl: col.coverImageUrl.trim().slice(0, 500),
+          frontArtworkUrl: col.frontArtworkUrl.trim().slice(0, 500),
+          backArtworkUrl: col.backArtworkUrl.trim().slice(0, 500),
+          sleeveArtworkUrl: col.sleeveArtworkUrl.trim().slice(0, 500),
+          order: Math.max(-100, Math.min(1000, Number(col.order) || 0)),
+          visible: Boolean(col.visible),
+          featured: Boolean(col.featured),
+          compareAtPriceNpr: Math.max(0, Math.min(10000000, Math.round(Number(col.compareAtPriceNpr) || 0))),
+          fabricDetails: (col.fabricDetails || '').trim().slice(0, 2000),
+          fitNotes: (col.fitNotes || '').trim().slice(0, 1500),
+          printingDetails: (col.printingDetails || '').trim().slice(0, 1500),
+          careInstructions: (col.careInstructions || '').trim().slice(0, 1500),
+          shippingInfo: (col.shippingInfo || '').trim().slice(0, 1500),
+          returnsInfo: (col.returnsInfo || '').trim().slice(0, 1500),
+          galleryPhotos: Array.isArray(col.galleryPhotos)
+            ? col.galleryPhotos.map((u) => u.trim().slice(0, 500)).filter(Boolean).slice(0, 10)
+            : [],
+          availableSizes: Array.isArray(col.availableSizes)
+            ? col.availableSizes.map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 12)
+            : [],
+          availableColors: Array.isArray(col.availableColors)
+            ? col.availableColors.map((c) => c.trim().slice(0, 60)).filter(Boolean).slice(0, 20)
+            : [],
+          availableTypes: Array.isArray(col.availableTypes)
+            ? col.availableTypes.slice(0, 12)
+            : [],
+        };
+        const exists = cloudCollections.some((c) => c.id === id);
+        if (isNew || !exists) {
+          await setDoc(doc(db, 'collections', id), {
+            ...sanitized,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'collections', id), {
+            ...sanitized,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, pathStr);
+      }
+    },
+    [cloudCollections, refreshCatalog]
+  );
+
+  const deleteCollection = useCallback(
+    async (collectionId: string) => {
+      const pathStr = `collections/${collectionId}`;
+      try {
+        const isBuiltin = DESIGN_COLLECTIONS.some((d) => d.id === collectionId);
+        if (isBuiltin) {
+          // Soft-hide built-in collection so it stays recoverable
+          const builtinIdx = DESIGN_COLLECTIONS.findIndex((d) => d.id === collectionId);
+          const builtin = DESIGN_COLLECTIONS[builtinIdx];
+          const existing = cloudCollections.find((c) => c.id === collectionId);
+          const payload = existing
+            ? { ...existing, visible: false }
+            : { ...toCollectionRecord(builtin, builtinIdx), visible: false };
+          const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = payload as DesignCollectionRecord;
+          if (existing) {
+            await updateDoc(doc(db, 'collections', collectionId), {
+              ...fields,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(doc(db, 'collections', collectionId), {
+              ...fields,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else {
+          await deleteDoc(doc(db, 'collections', collectionId));
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, pathStr);
+      }
+    },
+    [cloudCollections, refreshCatalog]
+  );
+
+  const reorderCollections = useCallback(
+    async (orderedIds: string[]) => {
+      try {
+        const batch = writeBatch(db);
+        const byId = new Map(allDesignCollections.map((c) => [c.id, c]));
+        orderedIds.forEach((id, index) => {
+          const item = byId.get(id);
+          if (!item) return;
+          const exists = cloudCollections.some((c) => c.id === id);
+          if (exists) {
+            batch.update(doc(db, 'collections', id), {
+              order: index,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(doc(db, 'collections', id), {
+              primaryBrand: item.primaryBrand,
+              name: item.name,
+              shortLabel: item.shortLabel,
+              japaneseTitle: item.japaneseTitle,
+              category: item.category,
+              tagline: item.tagline,
+              description: item.description,
+              editionNote: item.editionNote,
+              accentHex: item.accentHex,
+              recommendedSilhouette: item.recommendedSilhouette,
+              defaultColorName: item.defaultColorName,
+              coverImageUrl: item.coverImageUrl,
+              frontArtworkUrl: item.frontArtworkUrl,
+              backArtworkUrl: item.backArtworkUrl,
+              sleeveArtworkUrl: item.sleeveArtworkUrl,
+              order: index,
+              visible: item.visible,
+              featured: item.featured,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+        await batch.commit();
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'collections');
+      }
+    },
+    [allDesignCollections, cloudCollections, refreshCatalog]
+  );
+
+  // --- Orders & Automatic Inventory Deduction ---
+  const submitOrder = useCallback(
+    async (payload: {
+      customerName: string;
+      phone: string;
+      email: string;
+      address: string;
+      items: OrderItem[];
+      subtotalNpr: number;
+      discountNpr: number;
+      couponCode: string;
+      paymentMethod: PaymentMethod;
+      notes: string;
+    }): Promise<OrderRecord> => {
+      const id = makeSafeId('ord');
+      const orderNumber = `HB-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const subtotal = Math.max(0, Math.round(payload.subtotalNpr));
+      const discount = Math.max(0, Math.min(subtotal, Math.round(payload.discountNpr)));
+      const total = subtotal - discount;
+
+      const orderData = {
+        orderNumber,
+        customerName: payload.customerName.trim().slice(0, 120),
+        phone: payload.phone.trim().slice(0, 30),
+        email: payload.email.trim().slice(0, 200),
+        address: payload.address.trim().slice(0, 300),
+        items: payload.items.slice(0, 30).map((it) => ({
+          productId: it.productId.slice(0, 128),
+          brand: it.brand,
+          name: it.name.slice(0, 180),
+          size: it.size.slice(0, 40),
+          color: it.color.slice(0, 60),
+          quantity: Math.max(1, Math.min(50, Math.round(it.quantity))),
+          unitPriceNpr: Math.max(0, Math.round(it.unitPriceNpr)),
+        })),
+        subtotalNpr: subtotal,
+        discountNpr: discount,
+        couponCode: payload.couponCode.trim().toUpperCase().slice(0, 40),
+        totalNpr: total,
+        paymentMethod: payload.paymentMethod,
+        paymentStatus: 'unpaid' as PaymentStatus,
+        status: 'pending' as OrderStatus,
+        stockDeducted: false,
+        notes: payload.notes.trim().slice(0, 1000),
+      };
+
+      try {
+        await setDoc(doc(db, 'orders', id), {
+          ...orderData,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (isAdmin) {
+          await loadOrders();
+        }
+        return { id, ...orderData };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `orders/${id}`);
+      }
+    },
+    [isAdmin, loadOrders]
+  );
+
+  const updateOrder = useCallback(
+    async (
+      orderId: string,
+      updates: {
+        status?: OrderStatus;
+        paymentStatus?: PaymentStatus;
+        paymentMethod?: PaymentMethod;
+        notes?: string;
+      },
+      deductInventoryNow = false
+    ) => {
+      const pathStr = `orders/${orderId}`;
+      try {
+        const current = orders.find((o) => o.id === orderId);
+        const shouldDeduct = Boolean(
+          current &&
+            !current.stockDeducted &&
+            (deductInventoryNow || updates.status === 'confirmed')
+        );
+
+        const batch = writeBatch(db);
+        const patch: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+        };
+        if (updates.status !== undefined) patch.status = updates.status;
+        if (updates.paymentStatus !== undefined) patch.paymentStatus = updates.paymentStatus;
+        if (updates.paymentMethod !== undefined) patch.paymentMethod = updates.paymentMethod;
+        if (updates.notes !== undefined) patch.notes = updates.notes.trim().slice(0, 1000);
+
+        if (shouldDeduct && current) {
+          patch.stockDeducted = true;
+          for (const item of current.items) {
+            const key = makeInventoryKey(item.productId, item.color, item.size);
+            const invItem = inventory.find((v) => v.id === key);
+            if (invItem) {
+              batch.update(doc(db, 'inventory', key), {
+                stock: Math.max(0, invItem.stock - item.quantity),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+          if (current.couponCode) {
+            const couponId = sanitizeCouponId(current.couponCode);
+            const coupon = discounts.find((d) => d.id === couponId);
+            if (coupon) {
+              batch.update(doc(db, 'discounts', couponId), {
+                usedCount: coupon.usedCount + 1,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+        }
+
+        batch.update(doc(db, 'orders', orderId), patch);
+        await batch.commit();
+        await Promise.all([loadOrders(), shouldDeduct ? refreshCatalog() : Promise.resolve()]);
+        if (shouldDeduct) await loadDiscounts();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, pathStr);
+      }
+    },
+    [orders, inventory, discounts, loadOrders, refreshCatalog, loadDiscounts]
+  );
+
+  const deleteOrder = useCallback(
+    async (orderId: string) => {
+      try {
+        await deleteDoc(doc(db, 'orders', orderId));
+        await loadOrders();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `orders/${orderId}`);
+      }
+    },
+    [loadOrders]
+  );
+
+  // --- Inventory ---
+  const getInventoryRecordForVariant = useCallback(
+    (productId: string, color: string, size: string): InventoryRecord | null => {
+      const key = makeInventoryKey(productId, color, size);
+      return inventory.find((v) => v.id === key) ?? null;
+    },
+    [inventory]
+  );
+
+  const getStockForVariant = useCallback(
+    (productId: string, color: string, size: string): number | null => {
+      const found = getInventoryRecordForVariant(productId, color, size);
+      return found ? found.stock : null;
+    },
+    [getInventoryRecordForVariant]
+  );
+
+  // --- Customer Reviews ---
+  const uploadReviewPhoto = useCallback(async (file: File): Promise<string> => {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      throw new Error('Only JPEG, PNG, and WebP photos are allowed.');
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      throw new Error('Review photo must be under 2 MB.');
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read photo file.'));
+      reader.readAsDataURL(file);
+    });
+    const res = await fetch('/api/review-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl }),
+    });
+    const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+    if (!res.ok || !json.url) {
+      throw new Error(json.error || 'Photo upload failed.');
+    }
+    return json.url;
+  }, []);
+
+  const submitReview = useCallback(
+    async (payload: {
+      productId: string;
+      brand: BrandId;
+      authorName: string;
+      rating: number;
+      title: string;
+      comment: string;
+      photoUrls: string[];
+    }): Promise<ProductReview> => {
+      const id = makeSafeId('rev');
+      const sanitized = {
+        productId: payload.productId.trim().slice(0, 128),
+        brand: payload.brand,
+        authorName: payload.authorName.trim().slice(0, 80),
+        rating: Math.max(1, Math.min(5, Math.round(Number(payload.rating) || 5))),
+        title: payload.title.trim().slice(0, 120),
+        comment: payload.comment.trim().slice(0, 1500),
+        photoUrls: payload.photoUrls.map((u) => u.trim().slice(0, 500)).filter(Boolean).slice(0, 4),
+        verifiedPurchase: false,
+      };
+      try {
+        await setDoc(doc(db, 'reviews', id), {
+          ...sanitized,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        const created: ProductReview = {
+          id,
+          ...sanitized,
+          createdAt: { seconds: Math.floor(Date.now() / 1000) },
+          updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+        };
+        setReviews((prev) => [created, ...prev]);
+        return created;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `reviews/${id}`);
+        throw err;
+      }
+    },
+    []
+  );
+
+  const updateReview = useCallback(
+    async (
+      reviewId: string,
+      updates: { verifiedPurchase?: boolean; title?: string; comment?: string }
+    ) => {
+      try {
+        const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+        if (typeof updates.verifiedPurchase === 'boolean') {
+          clean.verifiedPurchase = updates.verifiedPurchase;
+        }
+        if (typeof updates.title === 'string') clean.title = updates.title.trim().slice(0, 120);
+        if (typeof updates.comment === 'string') clean.comment = updates.comment.trim().slice(0, 1500);
+        await updateDoc(doc(db, 'reviews', reviewId), clean);
+        setReviews((prev) =>
+          prev.map((r) => (r.id === reviewId ? { ...r, ...updates } : r))
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `reviews/${reviewId}`);
+      }
+    },
+    []
+  );
+
+  const deleteReview = useCallback(async (reviewId: string) => {
+    try {
+      await deleteDoc(doc(db, 'reviews', reviewId));
+      setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `reviews/${reviewId}`);
+    }
+  }, []);
+
+  const saveInventoryItem = useCallback(
+    async (item: Omit<InventoryRecord, 'id' | 'updatedAt'>) => {
+      const id = makeInventoryKey(item.productId, item.color, item.size);
+      try {
+        const sanitized = {
+          productId: item.productId.trim().slice(0, 128),
+          productName: item.productName.trim().slice(0, 160),
+          brand: item.brand,
+          color: item.color.trim().slice(0, 60),
+          size: item.size.trim().slice(0, 40),
+          stock: Math.max(0, Math.min(100000, Math.round(Number(item.stock) || 0))),
+          lowStockThreshold: Math.max(0, Math.min(10000, Math.round(Number(item.lowStockThreshold) || 3))),
+        };
+        const exists = inventory.some((v) => v.id === id);
+        if (exists) {
+          await updateDoc(doc(db, 'inventory', id), {
+            productName: sanitized.productName,
+            stock: sanitized.stock,
+            lowStockThreshold: sanitized.lowStockThreshold,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(doc(db, 'inventory', id), {
+            ...sanitized,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `inventory/${id}`);
+      }
+    },
+    [inventory, refreshCatalog]
+  );
+
+  const deleteInventoryItem = useCallback(
+    async (variantKey: string) => {
+      try {
+        await deleteDoc(doc(db, 'inventory', variantKey));
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `inventory/${variantKey}`);
+      }
+    },
+    [refreshCatalog]
+  );
+
+  // --- Discounts / Promo Codes ---
+  const validateCoupon = useCallback(
+    async (codeRaw: string, subtotalNpr: number) => {
+      const codeId = sanitizeCouponId(codeRaw);
+      if (codeId.length < 2) {
+        return { valid: false, discountNpr: 0, error: 'Enter a valid promo code.' };
+      }
+      try {
+        const snap = await getDoc(doc(db, 'discounts', codeId));
+        if (!snap.exists()) {
+          return { valid: false, discountNpr: 0, error: 'Promo code not found.' };
+        }
+        const coupon = { ...(snap.data() as Omit<DiscountCoupon, 'id'>), id: snap.id };
+        if (!coupon.active) {
+          return { valid: false, discountNpr: 0, error: 'This promo code is inactive.' };
+        }
+        if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+          return { valid: false, discountNpr: 0, error: 'This promo code has expired.' };
+        }
+        if (coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses) {
+          return { valid: false, discountNpr: 0, error: 'Usage limit reached for this code.' };
+        }
+        if (subtotalNpr < coupon.minPurchaseNpr) {
+          return {
+            valid: false,
+            discountNpr: 0,
+            error: `Minimum order NPR ${coupon.minPurchaseNpr.toLocaleString('en-NP')} required.`,
+          };
+        }
+        const discountNpr =
+          coupon.type === 'percent'
+            ? Math.min(subtotalNpr, Math.round((subtotalNpr * coupon.value) / 100))
+            : Math.min(subtotalNpr, Math.round(coupon.value));
+        return { valid: true, coupon, discountNpr };
+      } catch {
+        return { valid: false, discountNpr: 0, error: 'Unable to validate promo code right now.' };
+      }
+    },
+    []
+  );
+
+  const saveDiscount = useCallback(
+    async (coupon: Omit<DiscountCoupon, 'id' | 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = sanitizeCouponId(coupon.code);
+      if (id.length < 2) throw new Error('Promo code must be at least 2 alphanumeric characters.');
+      try {
+        const sanitized = {
+          code: id,
+          description: coupon.description.trim().slice(0, 200),
+          type: coupon.type,
+          value:
+            coupon.type === 'percent'
+              ? Math.max(1, Math.min(100, Number(coupon.value) || 1))
+              : Math.max(1, Math.min(1000000, Math.round(Number(coupon.value) || 1))),
+          minPurchaseNpr: Math.max(0, Math.round(Number(coupon.minPurchaseNpr) || 0)),
+          maxUses: Math.max(0, Math.round(Number(coupon.maxUses) || 0)),
+          usedCount: Math.max(0, Math.round(Number(coupon.usedCount) || 0)),
+          expiresAt: coupon.expiresAt.trim().slice(0, 40),
+          active: Boolean(coupon.active),
+        };
+        const exists = discounts.some((d) => d.id === id);
+        if (isNew || !exists) {
+          await setDoc(doc(db, 'discounts', id), {
+            ...sanitized,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'discounts', id), {
+            ...sanitized,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await loadDiscounts();
+      } catch (err) {
+        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, `discounts/${id}`);
+      }
+    },
+    [discounts, loadDiscounts]
+  );
+
+  const deleteDiscount = useCallback(
+    async (codeId: string) => {
+      try {
+        await deleteDoc(doc(db, 'discounts', codeId));
+        await loadDiscounts();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `discounts/${codeId}`);
+      }
+    },
+    [loadDiscounts]
+  );
+
+  // --- Lookbook CRUD ---
+  const saveLookbookItem = useCallback(
+    async (item: Omit<LookbookItem, 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = isNew ? makeSafeId('look') : item.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      try {
+        const sanitized = {
+          brand: item.brand,
+          title: item.title.trim().slice(0, 120),
+          category: item.category.trim().slice(0, 60) || 'Campaign',
+          caption: item.caption.trim().slice(0, 500),
+          imageUrl: item.imageUrl.trim().slice(0, 500),
+          order: Math.max(-100, Math.min(1000, Number(item.order) || 0)),
+          featured: Boolean(item.featured),
+        };
+        const exists = lookbook.some((l) => l.id === id);
+        if (isNew || !exists) {
+          await setDoc(doc(db, 'lookbook', id), {
+            ...sanitized,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'lookbook', id), {
+            ...sanitized,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, `lookbook/${id}`);
+      }
+    },
+    [lookbook, refreshCatalog]
+  );
+
+  const deleteLookbookItem = useCallback(
+    async (itemId: string) => {
+      try {
+        await deleteDoc(doc(db, 'lookbook', itemId));
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `lookbook/${itemId}`);
+      }
+    },
+    [refreshCatalog]
+  );
+
+  // --- Persistent Media Upload & Library ---
+  const uploadToBackend = useCallback(async (file: File): Promise<UploadedFileResult> => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('Please sign in as Admin before uploading photos.');
+    }
+    const idToken = await currentUser.getIdToken();
+    const dataUrl = await compressImageToDataUrl(file);
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ dataUrl }),
+    });
+    const json = (await res.json()) as Partial<UploadedFileResult> & { error?: string };
+    if (!res.ok || !json.url) {
+      throw new Error(json.error || 'Image upload failed.');
+    }
+    const fallbackName = json.url.split('/').pop() || 'upload.jpg';
+    return {
+      filename: json.filename || fallbackName,
+      url: json.url,
+      mimeType: json.mimeType || file.type || 'image/jpeg',
+      sizeBytes: json.sizeBytes ?? file.size,
+    };
+  }, []);
+
+  const uploadMediaAsset = useCallback(
+    async (
+      file: File,
+      meta?: {
+        label?: string;
+        category?: MediaAsset['category'];
+        brand?: MediaAsset['brand'];
+        altText?: string;
+      }
+    ): Promise<MediaAsset> => {
+      const uploaded = await uploadToBackend(file);
+      const id = makeSafeId('med');
+      const label = (meta?.label || file.name.replace(/\.[^.]+$/, '') || 'Uploaded Photo')
+        .trim()
+        .slice(0, 120);
+      const category = meta?.category || 'other';
+      const brand = meta?.brand || 'collective';
+      const altText = (meta?.altText || label).trim().slice(0, 200);
+
+      try {
+        await setDoc(doc(db, 'media', id), {
+          filename: uploaded.filename,
+          url: uploaded.url,
+          label,
+          category,
+          brand,
+          mimeType: uploaded.mimeType,
+          sizeBytes: uploaded.sizeBytes,
+          altText,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await loadMediaAssets();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `media/${id}`);
+      }
+
+      return {
+        id,
+        filename: uploaded.filename,
+        url: uploaded.url,
+        label,
+        category,
+        brand,
+        mimeType: uploaded.mimeType,
+        sizeBytes: uploaded.sizeBytes,
+        altText,
+      };
+    },
+    [uploadToBackend, loadMediaAssets]
+  );
+
+  const uploadImageFile = useCallback(
+    async (file: File): Promise<string> => {
+      const asset = await uploadMediaAsset(file, { category: 'product', brand: 'collective' });
+      return asset.url;
+    },
+    [uploadMediaAsset]
+  );
+
+  const updateMediaAssetMeta = useCallback(
+    async (
+      mediaId: string,
+      updates: Pick<MediaAsset, 'label' | 'category' | 'brand' | 'altText'>
+    ) => {
+      try {
+        await updateDoc(doc(db, 'media', mediaId), {
+          label: updates.label.trim().slice(0, 120),
+          category: updates.category,
+          brand: updates.brand,
+          altText: updates.altText.trim().slice(0, 200),
+          updatedAt: serverTimestamp(),
+        });
+        await loadMediaAssets();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `media/${mediaId}`);
+      }
+    },
+    [loadMediaAssets]
+  );
+
+  const deleteMediaAsset = useCallback(
+    async (asset: MediaAsset) => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) throw new Error('Admin sign-in required.');
+      const idToken = await currentUser.getIdToken();
+      if (asset.filename) {
+        const res = await fetch(`/api/media/${encodeURIComponent(asset.filename)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        if (!res.ok) {
+          const json = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(json.error || 'Could not remove file from server.');
+        }
+      }
+      try {
+        await deleteDoc(doc(db, 'media', asset.id));
+        await loadMediaAssets();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `media/${asset.id}`);
+      }
+    },
+    [loadMediaAssets]
+  );
+
+  const uploadDesignAsset = useCallback(
+    async (file: File): Promise<string> => {
+      if (isAdmin && auth.currentUser) {
+        try {
+          const uploaded = await uploadToBackend(file);
+          return uploaded.url;
+        } catch {
+          // fallback to dataUrl when offline
+        }
+      }
+      return compressImageToDataUrl(file);
+    },
+    [isAdmin, uploadToBackend]
+  );
+
+  // --- Existing Starter Seed & CRUD ---
+  const ensureStarterSeededForMutation = useCallback(
+    async (excludeProductId?: string, excludeServiceId?: string, excludePortfolioId?: string) => {
+      if (catalogSeeded) return;
+      const batch = writeBatch(db);
+      for (const p of STARTER_PRODUCTS) {
+        if (p.id === excludeProductId) continue;
+        if (!cloudProducts.some((c) => c.id === p.id)) {
+          const { id, ...rest } = p;
+          batch.set(doc(db, 'products', id), {
+            ...rest,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      for (const s of STARTER_SERVICES) {
+        if (s.id === excludeServiceId) continue;
+        if (!cloudServices.some((c) => c.id === s.id)) {
+          const { id, ...rest } = s;
+          batch.set(doc(db, 'services', id), {
+            ...rest,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      for (const pt of STARTER_PORTFOLIO) {
+        if (pt.id === excludePortfolioId) continue;
+        if (!cloudPortfolio.some((c) => c.id === pt.id)) {
+          const { id, ...rest } = pt;
+          batch.set(doc(db, 'portfolio', id), {
+            ...rest,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      batch.set(doc(db, 'meta', 'catalog'), {
+        seeded: true,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setCatalogSeeded(true);
+    },
+    [catalogSeeded, cloudProducts, cloudServices, cloudPortfolio]
+  );
+
+  const seedStarterCatalogToCloud = useCallback(async () => {
+    try {
+      await ensureStarterSeededForMutation();
+      await seedStarterCollectionsToCloud();
+      await refreshCatalog();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'meta/catalog');
+    }
+  }, [ensureStarterSeededForMutation, seedStarterCollectionsToCloud, refreshCatalog]);
+
+  const saveProduct = useCallback(
+    async (product: Omit<Product, 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = isNew ? makeSafeId(product.brand.slice(0, 2)) : product.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const pathStr = `products/${id}`;
+      try {
+        const sanitizedPayload = {
+          brand: product.brand,
+          name: product.name.trim().slice(0, 120),
+          description: product.description.trim().slice(0, 2000),
+          category: product.category.trim().slice(0, 80),
+          priceNpr: Math.max(1, Math.round(Number(product.priceNpr))),
+          discountedPriceNpr:
+            product.discountedPriceNpr > 0 && product.discountedPriceNpr < product.priceNpr
+              ? Math.round(Number(product.discountedPriceNpr))
+              : 0,
+          images: product.images.filter((u) => typeof u === 'string' && u.trim().length > 0).slice(0, 10),
+          sizes: product.sizes.filter((s) => typeof s === 'string' && s.trim().length > 0).slice(0, 12),
+          colors: product.colors.filter((c) => typeof c === 'string' && c.trim().length > 0).slice(0, 12),
+          available: Boolean(product.available),
+          featured: Boolean(product.featured),
+          story: product.story.trim().slice(0, 1500),
+          svgVariant: (product.svgVariant || `${product.brand}-custom`).slice(0, 60),
+        };
+        const existingCloud = cloudProducts.find((c) => c.id === id);
+        if (isNew || !existingCloud) {
+          await setDoc(doc(db, 'products', id), {
+            ...sanitizedPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'products', id), {
+            ...sanitizedPayload,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, pathStr);
+      }
+    },
+    [cloudProducts, refreshCatalog]
+  );
+
+  const deleteProduct = useCallback(
+    async (productId: string) => {
+      const pathStr = `products/${productId}`;
+      try {
+        if (!catalogSeeded) await ensureStarterSeededForMutation(productId);
+        if (cloudProducts.some((c) => c.id === productId) || catalogSeeded) {
+          await deleteDoc(doc(db, 'products', productId));
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, pathStr);
+      }
+    },
+    [catalogSeeded, cloudProducts, ensureStarterSeededForMutation, refreshCatalog]
+  );
+
+  const saveService = useCallback(
+    async (service: Omit<MakeupService, 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = isNew ? makeSafeId('srv') : service.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const pathStr = `services/${id}`;
+      try {
+        const sanitizedPayload = {
+          brand: 'glasskin' as const,
+          name: service.name.trim().slice(0, 120),
+          category: service.category.trim().slice(0, 80),
+          description: service.description.trim().slice(0, 2000),
+          priceNpr: Math.max(1, Math.round(Number(service.priceNpr))),
+          discountedPriceNpr:
+            service.discountedPriceNpr > 0 && service.discountedPriceNpr < service.priceNpr
+              ? Math.round(Number(service.discountedPriceNpr))
+              : 0,
+          duration: service.duration.trim().slice(0, 60),
+          includes: service.includes.filter((i) => i.trim().length > 0).slice(0, 12),
+          images: service.images.filter((u) => u.trim().length > 0).slice(0, 10),
+          available: Boolean(service.available),
+        };
+        const existingCloud = cloudServices.find((c) => c.id === id);
+        if (isNew || !existingCloud) {
+          await setDoc(doc(db, 'services', id), {
+            ...sanitizedPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const { brand: _omitBrand, ...updateFields } = sanitizedPayload;
+          await updateDoc(doc(db, 'services', id), {
+            ...updateFields,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, pathStr);
+      }
+    },
+    [cloudServices, refreshCatalog]
+  );
+
+  const deleteService = useCallback(
+    async (serviceId: string) => {
+      const pathStr = `services/${serviceId}`;
+      try {
+        if (!catalogSeeded) await ensureStarterSeededForMutation(undefined, serviceId);
+        if (cloudServices.some((c) => c.id === serviceId) || catalogSeeded) {
+          await deleteDoc(doc(db, 'services', serviceId));
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, pathStr);
+      }
+    },
+    [catalogSeeded, cloudServices, ensureStarterSeededForMutation, refreshCatalog]
+  );
+
+  const savePortfolioItem = useCallback(
+    async (item: Omit<PortfolioItem, 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = isNew ? makeSafeId('port') : item.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const pathStr = `portfolio/${id}`;
+      try {
+        const sanitized = {
+          brand: 'glasskin' as const,
+          title: item.title.trim().slice(0, 120),
+          category: item.category.trim().slice(0, 60),
+          caption: item.caption.trim().slice(0, 1000),
+          beforeImage: item.beforeImage.trim().slice(0, 500),
+          afterImage: item.afterImage.trim().slice(0, 500),
+        };
+        const existingCloud = cloudPortfolio.find((c) => c.id === id);
+        if (isNew || !existingCloud) {
+          await setDoc(doc(db, 'portfolio', id), {
+            ...sanitized,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const { brand: _omitBrand, ...updateFields } = sanitized;
+          await updateDoc(doc(db, 'portfolio', id), {
+            ...updateFields,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, pathStr);
+      }
+    },
+    [cloudPortfolio, refreshCatalog]
+  );
+
+  const deletePortfolioItem = useCallback(
+    async (itemId: string) => {
+      const pathStr = `portfolio/${itemId}`;
+      try {
+        if (!catalogSeeded) await ensureStarterSeededForMutation(undefined, undefined, itemId);
+        if (cloudPortfolio.some((c) => c.id === itemId) || catalogSeeded) {
+          await deleteDoc(doc(db, 'portfolio', itemId));
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, pathStr);
+      }
+    },
+    [catalogSeeded, cloudPortfolio, ensureStarterSeededForMutation, refreshCatalog]
+  );
+
+  const submitBooking = useCallback(
+    async (booking: Omit<BookingEnquiry, 'id' | 'status' | 'createdAt' | 'updatedAt'>) => {
+      const id = makeSafeId('bk');
+      const pathStr = `bookings/${id}`;
+      try {
+        await setDoc(doc(db, 'bookings', id), {
+          brand: 'glasskin',
+          serviceId: booking.serviceId.replace(/[^a-zA-Z0-9_-]/g, '') || 'custom',
+          serviceName: booking.serviceName.trim().slice(0, 120),
+          customerName: booking.customerName.trim().slice(0, 100),
+          phone: booking.phone.trim().slice(0, 30),
+          eventDate: booking.eventDate.trim().slice(0, 40),
+          notes: booking.notes.trim().slice(0, 1000),
+          status: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (isAdmin) await loadBookings();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, pathStr);
+      }
+    },
+    [isAdmin, loadBookings]
+  );
+
+  const updateBookingStatus = useCallback(
+    async (bookingId: string, status: BookingStatus) => {
+      try {
+        await updateDoc(doc(db, 'bookings', bookingId), {
+          status,
+          updatedAt: serverTimestamp(),
+        });
+        await loadBookings();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `bookings/${bookingId}`);
+      }
+    },
+    [loadBookings]
+  );
+
+  // --- Cart ---
+  const addToCart = useCallback((item: Omit<CartItem, 'key'>) => {
+    const key = `${item.productId}__${item.size}__${item.color}`;
+    setCart((prev) => {
+      const existingIdx = prev.findIndex((i) => i.key === key);
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        next[existingIdx] = {
+          ...next[existingIdx],
+          quantity: next[existingIdx].quantity + item.quantity,
+        };
+        return next;
+      }
+      return [...prev, { ...item, key }];
+    });
+    setCartOpen(true);
+  }, []);
+
+  const updateCartQty = useCallback((key: string, quantity: number) => {
+    setCart((prev) => {
+      if (quantity <= 0) return prev.filter((i) => i.key !== key);
+      return prev.map((i) => (i.key === key ? { ...i, quantity } : i));
+    });
+  }, []);
+
+  const removeFromCart = useCallback((key: string) => {
+    setCart((prev) => prev.filter((i) => i.key !== key));
+  }, []);
+
+  const clearCart = useCallback(() => setCart([]), []);
+  const cartCount = useMemo(() => cart.reduce((acc, item) => acc + item.quantity, 0), [cart]);
+  const cartTotalNpr = useMemo(
+    () => cart.reduce((acc, item) => acc + item.priceNpr * item.quantity, 0),
+    [cart]
+  );
+
+  // --- Mockup Templates & Projects ---
+  const saveMockupTemplate = useCallback(
+    async (tpl: Omit<MockupTemplate, 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = isNew ? makeSafeId('tpl') : tpl.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const pathStr = `mockupTemplates/${id}`;
+      try {
+        const sanitized = {
+          name: tpl.name.trim().slice(0, 80),
+          silhouette: tpl.silhouette,
+          description: tpl.description.trim().slice(0, 400),
+          priceNpr: Math.max(1, Math.round(Number(tpl.priceNpr))),
+          allowedFabrics: tpl.allowedFabrics.filter((f) => f.trim().length > 0).slice(0, 10),
+          allowedColors: tpl.allowedColors.filter((c) => c.trim().length > 0).slice(0, 20),
+          active: Boolean(tpl.active),
+        };
+        const existsInCloud = cloudMockupTemplates.some((c) => c.id === id);
+        if (isNew || !existsInCloud) {
+          await setDoc(doc(db, 'mockupTemplates', id), {
+            ...sanitized,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'mockupTemplates', id), {
+            ...sanitized,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, pathStr);
+      }
+    },
+    [cloudMockupTemplates, refreshCatalog]
+  );
+
+  const deleteMockupTemplate = useCallback(
+    async (templateId: string) => {
+      const pathStr = `mockupTemplates/${templateId}`;
+      try {
+        if (cloudMockupTemplates.some((c) => c.id === templateId)) {
+          await deleteDoc(doc(db, 'mockupTemplates', templateId));
+        } else {
+          const starter = STARTER_MOCKUP_TEMPLATES.find((t) => t.id === templateId);
+          if (starter) {
+            const { id: _omitId, ...starterFields } = starter;
+            await setDoc(doc(db, 'mockupTemplates', templateId), {
+              ...starterFields,
+              active: false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, pathStr);
+      }
+    },
+    [cloudMockupTemplates, refreshCatalog]
+  );
+
+  const saveMockupProject = useCallback(
+    async (project: Omit<MockupProject, 'createdAt' | 'updatedAt'>, isNew: boolean) => {
+      const id = isNew ? makeSafeId('prj') : project.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      const clampTransform = (t: MockupProject['frontTransform']) => ({
+        x: Math.max(-100, Math.min(100, Number(t.x) || 0)),
+        y: Math.max(-100, Math.min(100, Number(t.y) || 0)),
+        scale: Math.max(0.1, Math.min(3, Number(t.scale) || 0.7)),
+        rotation: Math.max(-360, Math.min(360, Number(t.rotation) || 0)),
+        opacity: Math.max(0, Math.min(1, Number(t.opacity) || 1)),
+      });
+      const isPersistedUrl = (u: string) => u.length <= 500 && !u.startsWith('data:');
+      const rawScene = project.studioScene ?? getDefaultStudioScene(project.brand);
+
+      if (
+        isAdmin &&
+        isPersistedUrl(project.frontArtworkUrl) &&
+        isPersistedUrl(project.backArtworkUrl) &&
+        isPersistedUrl(project.chestLogoUrl) &&
+        isPersistedUrl(project.sleeveArtworkUrl) &&
+        isPersistedUrl(rawScene.customBackgroundUrl)
+      ) {
+        try {
+          const sanitized = {
+            brand: project.brand,
+            title: project.title.trim().slice(0, 120),
+            templateId: project.templateId.replace(/[^a-zA-Z0-9_-]/g, '') || 'tpl-tshirt',
+            templateName: project.templateName.trim().slice(0, 80),
+            colorName: project.colorName.trim().slice(0, 60),
+            colorHex: project.colorHex.trim().slice(0, 20),
+            fabric: project.fabric.trim().slice(0, 60),
+            priceNpr: Math.max(1, Math.round(Number(project.priceNpr))),
+            frontArtworkUrl: project.frontArtworkUrl.slice(0, 500),
+            backArtworkUrl: project.backArtworkUrl.slice(0, 500),
+            chestLogoUrl: project.chestLogoUrl.slice(0, 500),
+            sleeveArtworkUrl: project.sleeveArtworkUrl.slice(0, 500),
+            frontTransform: clampTransform(project.frontTransform),
+            backTransform: clampTransform(project.backTransform),
+            chestTransform: clampTransform(project.chestTransform),
+            sleeveTransform: clampTransform(project.sleeveTransform),
+            studioScene: {
+              presentationMode: rawScene.presentationMode,
+              cameraAngle: rawScene.cameraAngle,
+              backgroundId: rawScene.backgroundId.slice(0, 80),
+              customBackgroundUrl: rawScene.customBackgroundUrl.slice(0, 500),
+              lightingPreset: rawScene.lightingPreset.slice(0, 80),
+              bgBlur: Math.max(0, Math.min(30, Math.round(Number(rawScene.bgBlur) || 0))),
+              bgBrightness: Math.max(20, Math.min(150, Math.round(Number(rawScene.bgBrightness) || 80))),
+              exportAspect: rawScene.exportAspect,
+            },
+          };
+          const existsInCloud = cloudMockupProjects.some((c) => c.id === id);
+          if (isNew || !existsInCloud) {
+            await setDoc(doc(db, 'mockupProjects', id), {
+              ...sanitized,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await updateDoc(doc(db, 'mockupProjects', id), {
+              ...sanitized,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await loadMockupProjects();
+          return;
+        } catch (err) {
+          handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, `mockupProjects/${id}`);
+        }
+      }
+
+      const localRecord: MockupProject = { ...project, id };
+      setLocalMockupProjects((prev) => {
+        const next = [localRecord, ...prev.filter((p) => p.id !== id)].slice(0, 20);
+        try {
+          localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore quota limit
+        }
+        return next;
+      });
+    },
+    [isAdmin, cloudMockupProjects, loadMockupProjects]
+  );
+
+  const deleteMockupProject = useCallback(
+    async (projectId: string) => {
+      if (isAdmin && cloudMockupProjects.some((c) => c.id === projectId)) {
+        try {
+          await deleteDoc(doc(db, 'mockupProjects', projectId));
+          await loadMockupProjects();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `mockupProjects/${projectId}`);
+        }
+      }
+      setLocalMockupProjects((prev) => {
+        const next = prev.filter((p) => p.id !== projectId);
+        try {
+          localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [isAdmin, cloudMockupProjects, loadMockupProjects]
+  );
+
+  const value: StoreContextValue = {
+    activePage,
+    selectedProductId,
+    selectedDesignId: activePage === 'design' ? selectedProductId : null,
+    navigate,
+    products,
+    services,
+    portfolio,
+    bookings,
+    catalogSeeded,
+    loadingCatalog,
+    liveSiteConfig,
+    draftSiteConfig,
+    effectiveSiteConfig,
+    hasDraftChanges,
+    previewDraftMode,
+    setPreviewDraftMode,
+    saveDraftConfig,
+    publishDraftConfig,
+    discardDraftConfig,
+    cloudCollections,
+    designCollections,
+    allDesignCollections,
+    saveCollection,
+    deleteCollection,
+    reorderCollections,
+    seedStarterCollectionsToCloud,
+    orders,
+    submitOrder,
+    updateOrder,
+    deleteOrder,
+    inventory,
+    getStockForVariant,
+    getInventoryRecordForVariant,
+    saveInventoryItem,
+    deleteInventoryItem,
+    reviews,
+    uploadReviewPhoto,
+    submitReview,
+    updateReview,
+    deleteReview,
+    discounts,
+    validateCoupon,
+    saveDiscount,
+    deleteDiscount,
+    lookbook,
+    saveLookbookItem,
+    deleteLookbookItem,
+    mediaAssets,
+    uploadImageFile,
+    uploadMediaAsset,
+    updateMediaAssetMeta,
+    deleteMediaAsset,
+    uploadDesignAsset,
+    authReady,
+    user,
+    isAdmin,
+    admins,
+    signInWithGoogle,
+    signInWithEmail,
+    sendPasswordReset,
+    confirmResetCode,
+    sendAdminVerificationEmail,
+    signOutUser,
+    addAdminUser,
+    removeAdminUser,
+    refreshCatalog,
+    refreshAdminData,
+    seedStarterCatalogToCloud,
+    saveProduct,
+    deleteProduct,
+    saveService,
+    deleteService,
+    savePortfolioItem,
+    deletePortfolioItem,
+    submitBooking,
+    updateBookingStatus,
+    cart,
+    cartOpen,
+    setCartOpen,
+    searchOpen,
+    setSearchOpen,
+    wishlistIds,
+    wishlistOpen,
+    setWishlistOpen,
+    toggleWishlist,
+    isWishlisted,
+    recentlyViewedIds,
+    trackRecentlyViewed,
+    addToCart,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+    cartCount,
+    cartTotalNpr,
+    mockupTemplates,
+    mockupProjects,
+    saveMockupTemplate,
+    deleteMockupTemplate,
+    saveMockupProject,
+    deleteMockupProject,
+  };
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): StoreContextValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used inside StoreProvider');
+  return ctx;
+}
+
+export function useBrandProducts(brand: BrandId): Product[] {
+  const { products } = useStore();
+  return useMemo(() => products.filter((p) => p.brand === brand), [products, brand]);
+}
