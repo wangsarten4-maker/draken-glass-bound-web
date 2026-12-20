@@ -22,8 +22,70 @@
       rel="stylesheet"
     />
   </head>
-  <body class="antialiased selection:bg-amber-500/20">
+  <body class="antialiased selection:bg-amber-500/20" style="background:#070709;color:#f4f4f5;">
     <div id="root"></div>
+    <script>
+      (function () {
+        var shown = false;
+        function showMessage(title, detail) {
+          if (shown) return;
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          shown = true;
+          var wrap = document.createElement('div');
+          wrap.style.cssText =
+            'min-height:100vh;background:#070709;color:#f4f4f5;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;';
+          var card = document.createElement('div');
+          card.style.cssText =
+            'max-width:560px;width:100%;border:1px solid #27272a;background:#111114;padding:28px;line-height:1.6;';
+          var h = document.createElement('h1');
+          h.textContent = title;
+          h.style.cssText = 'font-size:18px;font-weight:600;margin:0 0 10px;color:#fff;';
+          var p = document.createElement('p');
+          p.textContent = detail;
+          p.style.cssText = 'font-size:13px;color:#d4d4d8;margin:0;word-break:break-word;';
+          card.appendChild(h);
+          card.appendChild(p);
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+        window.addEventListener('error', function (e) {
+          var msg = (e && e.message) || '';
+          var src = (e && e.target && e.target.src) || '';
+          if (src && src.indexOf('/src/main.tsx') !== -1) {
+            showMessage(
+              'GitHub Pages is serving raw source files',
+              'Switch GitHub repository Settings -> Pages -> Build and deployment -> Source to "GitHub Actions", then re-run the "Deploy to GitHub Pages" workflow.'
+            );
+          } else if (msg) {
+            showMessage('Startup error', msg);
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var reason = (e && e.reason && (e.reason.message || String(e.reason))) || '';
+          if (reason) showMessage('Startup error', reason);
+        });
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          var scripts = document.getElementsByTagName('script');
+          for (var i = 0; i < scripts.length; i++) {
+            var s = scripts[i].getAttribute('src') || '';
+            if (s.indexOf('/src/main.tsx') !== -1) {
+              showMessage(
+                'GitHub Pages needs a built site',
+                'This page loaded the raw /src/main.tsx file instead of the compiled Vite app. In GitHub: go to Settings -> Pages -> Source -> select "GitHub Actions" and push to main (or master) to trigger the workflow.'
+              );
+              return;
+            }
+          }
+          showMessage(
+            'The app did not finish loading',
+            'Open browser DevTools -> Console to inspect any blocked script or network error on this URL.'
+          );
+        }, 4000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
