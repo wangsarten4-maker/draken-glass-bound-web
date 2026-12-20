@@ -22,6 +22,7 @@ import {
 import { resolveBrandBackground } from '../data/studioEnvironments';
 import { useStore } from '../context/StoreContext';
 import { GarmentSilhouette } from '../types/store';
+import { resolveAssetUrl } from '../utils/assetUrl';
 import {
   DEFAULT_APPAREL_SIZES,
   DEFAULT_CORE_SILHOUETTES,
@@ -372,7 +373,7 @@ export function DesignDetailPage() {
         <div className="relative aspect-[4/4.3] w-full bg-[#0e0e11] overflow-hidden">
           {thumbBg.photoUrl && (
             <img
-              src={thumbBg.photoUrl}
+              src={resolveAssetUrl(thumbBg.photoUrl)}
               alt=""
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:scale-105 transition-transform duration-500"
@@ -380,7 +381,7 @@ export function DesignDetailPage() {
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/35" />
           <img
-            src={item.coverImageUrl || thumbArt.frontUrl}
+            src={resolveAssetUrl(item.coverImageUrl) || thumbArt.frontUrl}
             alt={item.name}
             referrerPolicy="no-referrer"
             className="relative z-10 w-full h-full object-contain p-6 group-hover:scale-105 transition-transform duration-500"

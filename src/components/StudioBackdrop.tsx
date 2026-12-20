@@ -3,6 +3,7 @@ import {
   LightingPreset,
   StudioBackgroundPreset,
 } from '../data/studioEnvironments';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function buildBackdropMotifMarkup(
   bg: StudioBackgroundPreset,
@@ -244,7 +245,7 @@ export function StudioBackdropLayer({
   bgBlur,
   bgBrightness,
 }: StudioBackdropLayerProps) {
-  const activePhotoUrl = customBackgroundUrl || preset.photoUrl || '';
+  const activePhotoUrl = resolveAssetUrl(customBackgroundUrl || preset.photoUrl || '');
   const photoOpacity = customBackgroundUrl ? 0.92 : preset.photoOpacity;
   const motifMarkup = buildBackdropMotifMarkup(preset, lighting);
 

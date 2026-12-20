@@ -3,6 +3,7 @@ import { formatNpr } from '../data/brandConfig';
 import { resolveBrandBackground } from '../data/studioEnvironments';
 import { useStore } from '../context/StoreContext';
 import { ProductArtwork } from './ProductArtwork';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function WishlistDrawer() {
   const {
@@ -40,8 +41,8 @@ export function WishlistDrawer() {
           name: design.name,
           subtitle: `${design.category} · ${design.japaneseTitle}`,
           priceNpr: prefTpl?.priceNpr ?? baseHoodiePrice,
-          imageUrl: design.coverImageUrl || design.getArtworks(false).frontUrl,
-          bgUrl: bg.photoUrl,
+          imageUrl: resolveAssetUrl(design.coverImageUrl) || design.getArtworks(false).frontUrl,
+          bgUrl: resolveAssetUrl(bg.photoUrl),
           svgVariant: '',
         };
       }

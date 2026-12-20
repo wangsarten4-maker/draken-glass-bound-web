@@ -31,7 +31,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       detailText: 'Heavyweight Tees · Hoodies · Riding Gear',
       logoUrl: '',
       doorImage: BRAND_PROFILES.hellbound.doorImage,
-      heroImage: '/src/assets/images/door_hell_bound_1797315289349.jpg',
+      heroImage: './src/assets/images/door_hell_bound_1797315289349.jpg',
       heroHeadline: 'Born to Ride. Built to Rebel.',
       heroKicker: 'Biker Culture · Underground Streetwear',
       heroPrimaryCta: 'Explore Clothing Designs',
@@ -40,7 +40,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       manifestoHeadline: 'Engineered for Open Roads and Concrete Nights',
       manifestoBody:
         'Every Hell Bound garment starts with heavyweight combed cotton, reinforced stitching, and dark metallic graphics built to age with grit. Choose any signature design above and pair it across T-shirts, Hoodies, Cropped Hoodies, Sweatshirts, Long Sleeves, or Polos.',
-      manifestoImage: '/src/assets/images/hellbound_hero_tee_1797315289101.jpg',
+      manifestoImage: './src/assets/images/hellbound_hero_tee_1797315289101.jpg',
       instagramHandle: BRAND_PROFILES.hellbound.instagramHandle,
       instagramUrl: BRAND_PROFILES.hellbound.instagramUrl,
       facebookUrl: 'https://facebook.com/hellbound.merchandise',
@@ -59,7 +59,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       detailText: 'Skincare · Bridal Makeup · Cement Pots & Candles',
       logoUrl: '',
       doorImage: BRAND_PROFILES.glasskin.doorImage,
-      heroImage: '/src/assets/images/door_glasskin_nepal_1797315289770.jpg',
+      heroImage: './src/assets/images/door_glasskin_nepal_1797315289770.jpg',
       heroHeadline: 'A Little Touch of Luxury.',
       heroKicker: 'Korean Beauty · Bridal Artistry · Zen Objects',
       heroPrimaryCta: 'Explore Skincare & Beauty',
@@ -68,7 +68,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       manifestoHeadline: 'Calm Interiors and Luminous Skin Under One Roof',
       manifestoBody:
         'From hand-cast white cement vessels and clean-burning botanical candles to barrier-first Korean skincare and bridal artistry, every Glasskin piece is chosen to slow down your daily rhythm.',
-      manifestoImage: '/src/assets/images/glasskin_candle_pot_1797315289591.jpg',
+      manifestoImage: './src/assets/images/glasskin_candle_pot_1797315289591.jpg',
       instagramHandle: BRAND_PROFILES.glasskin.instagramHandle,
       instagramUrl: BRAND_PROFILES.glasskin.instagramUrl,
       facebookUrl: 'https://facebook.com/glasskin.nepal',
@@ -87,7 +87,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       detailText: 'Dragons · Tigers · Limited Wearable Art',
       logoUrl: '',
       doorImage: BRAND_PROFILES.draken.doorImage,
-      heroImage: '/src/assets/images/draken_dragon_hoodie_1797315290729.jpg',
+      heroImage: './src/assets/images/draken_dragon_hoodie_1797315290729.jpg',
       heroHeadline: 'Wear the Legend. Become the Myth.',
       heroKicker: 'Ancient Folklore · Dragons · Tigers · Temple Craft',
       heroPrimaryCta: 'Browse Design Collections',
@@ -96,7 +96,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       manifestoHeadline: 'Stories from an Ancient World, Woven into Heavyweight Cotton',
       manifestoBody:
         'Every capsule at Draken Studio begins as ink on parchment—studying classical ukiyo-e linework, temple timber joints, and mythical beasts before letting you apply any legend cleanly onto T-shirts, Hoodies, Cropped Hoodies, Sweatshirts, Long Sleeves, and Polos.',
-      manifestoImage: '/src/assets/images/door_draken_studio_1797315289844.jpg',
+      manifestoImage: './src/assets/images/door_draken_studio_1797315289844.jpg',
       instagramHandle: BRAND_PROFILES.draken.instagramHandle,
       instagramUrl: BRAND_PROFILES.draken.instagramUrl,
       facebookUrl: 'https://facebook.com/draken.studio',
@@ -121,7 +121,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     metaDescription:
       'Step through three distinct worlds: Hell Bound biker streetwear, Glasskin Nepal luxury beauty & Zen living, and Draken Studio Japanese mythological fashion.',
     keywords: 'Hell Bound Merchandise, Draken Studio, Glasskin Nepal, Kathmandu streetwear, biker hoodies, Japanese mythology apparel',
-    ogImageUrl: '/src/assets/images/door_hell_bound_1797315289349.jpg',
+    ogImageUrl: './src/assets/images/door_hell_bound_1797315289349.jpg',
     hellboundTitle: 'Hell Bound Merchandise — Biker Culture & Streetwear Nepal',
     hellboundDescription:
       'Heavyweight biker tees, hoodies, cropped hoodies, and streetwear crafted for open roads and concrete nights.',

@@ -3,6 +3,7 @@ import { formatNpr } from '../data/brandConfig';
 import { ClothingDesignCollection } from '../data/designCollections';
 import { resolveBrandBackground } from '../data/studioEnvironments';
 import { UnifiedDesignCollection } from '../utils/designAdapter';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface DesignCollectionCardProps {
   design: ClothingDesignCollection | UnifiedDesignCollection;
@@ -39,7 +40,7 @@ export function DesignCollectionCard({
       >
         {backdrop.photoUrl && (
           <img
-            src={backdrop.photoUrl}
+            src={resolveAssetUrl(backdrop.photoUrl)}
             alt=""
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:scale-105 transition-transform duration-500"

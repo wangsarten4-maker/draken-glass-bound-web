@@ -5,6 +5,7 @@ import { useStore } from '../context/StoreContext';
 import { getOrderedUnifiedDesigns } from '../utils/designAdapter';
 import { BrandHeader } from './BrandHeader';
 import { DesignCollectionCard } from './DesignCollectionCard';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 const MYTH_CHRONICLES = [
   {
@@ -126,7 +127,7 @@ export function DrakenStore() {
 
           <div className="lg:col-span-6 relative min-h-[340px] lg:min-h-full bg-[#0e0c0a]">
             <img
-              src={brandCfg.heroImage || '/src/assets/images/draken_dragon_hoodie_1797315290729.jpg'}
+              src={resolveAssetUrl(brandCfg.heroImage || './src/assets/images/draken_dragon_hoodie_1797315290729.jpg')}
               alt={`${brandCfg.name} antique gold dragon embroidered hoodie`}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover lg:absolute lg:inset-0"
@@ -187,7 +188,7 @@ export function DrakenStore() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 aspect-[4/3] border border-[#3a2f1c] overflow-hidden">
               <img
-                src={brandCfg.manifestoImage || '/src/assets/images/door_draken_studio_1797315289844.jpg'}
+                src={resolveAssetUrl(brandCfg.manifestoImage || './src/assets/images/door_draken_studio_1797315289844.jpg')}
                 alt={`${brandCfg.name} editorial scroll`}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"

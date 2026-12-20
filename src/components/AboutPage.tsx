@@ -3,6 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { BrandId } from '../types/store';
 import { BrandHeader } from './BrandHeader';
 import { StoreLocationsMap } from './StoreLocationsMap';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 const BRANDS: BrandId[] = ['hellbound', 'glasskin', 'draken'];
 
@@ -47,7 +48,7 @@ export function AboutPage() {
                 <div>
                   <div className="aspect-[4/3] overflow-hidden border-b border-neutral-800">
                     <img
-                      src={p.doorImage}
+                      src={resolveAssetUrl(p.doorImage)}
                       alt={p.name}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"

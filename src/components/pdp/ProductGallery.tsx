@@ -9,6 +9,7 @@ import {
 import { BRAND_DEFAULT_DETAILS, DETAIL_MACRO_PHOTOS } from '../../utils/designAdapter';
 import { resolveBrandBackground } from '../../data/studioEnvironments';
 import { GarmentSilhouette } from '../../types/store';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import { Garment3DStage } from '../Garment3DStage';
 
 export interface ProductGalleryProps {
@@ -70,14 +71,14 @@ export function ProductGallery({
         label: 'Front',
         caption: `${designName} — Front View in ${colorName}`,
         kind: 'composite-front',
-        imageUrl: '/assets/hoodie_clean_front.png',
+        imageUrl: resolveAssetUrl('/assets/hoodie_clean_front.png'),
       },
       {
         id: 'back-view',
         label: 'Back',
         caption: `${designName} — Back View in ${colorName}`,
         kind: 'composite-back',
-        imageUrl: '/assets/hoodie_clean_back.png',
+        imageUrl: resolveAssetUrl('/assets/hoodie_clean_back.png'),
       },
       {
         id: 'side-view',
@@ -218,7 +219,7 @@ export function ProductGallery({
         >
           {bgPreset.photoUrl && (
             <img
-              src={bgPreset.photoUrl}
+              src={resolveAssetUrl(bgPreset.photoUrl)}
               alt=""
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover opacity-50"
@@ -238,7 +239,7 @@ export function ProductGallery({
               {!failedImages[slide.id] && baseImg ? (
                 <>
                   <img
-                    src={baseImg}
+                    src={resolveAssetUrl(baseImg)}
                     alt={slide.caption}
                     referrerPolicy="no-referrer"
                     onError={() =>
@@ -293,7 +294,7 @@ export function ProductGallery({
         >
           {bgPreset.photoUrl && (
             <img
-              src={bgPreset.photoUrl}
+              src={resolveAssetUrl(bgPreset.photoUrl)}
               alt=""
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover opacity-45 scale-105"
@@ -335,7 +336,7 @@ export function ProductGallery({
       >
         {!failedImages[slide.id] && slide.imageUrl ? (
           <img
-            src={slide.imageUrl}
+            src={resolveAssetUrl(slide.imageUrl)}
             alt={slide.caption}
             referrerPolicy="no-referrer"
             onError={() => setFailedImages((prev) => ({ ...prev, [slide.id]: true }))}

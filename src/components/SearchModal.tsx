@@ -7,6 +7,7 @@ import { resolveBrandBackground } from '../data/studioEnvironments';
 import { useStore } from '../context/StoreContext';
 import { BrandId } from '../types/store';
 import { ProductArtwork } from './ProductArtwork';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function SearchModal() {
   const { searchOpen, setSearchOpen, products, services, mockupTemplates, navigate } = useStore();
@@ -129,7 +130,7 @@ export function SearchModal() {
                       <div className="w-16 h-16 shrink-0 border border-neutral-800 bg-black relative overflow-hidden">
                         {bg.photoUrl && (
                           <img
-                            src={bg.photoUrl}
+                            src={resolveAssetUrl(bg.photoUrl)}
                             alt=""
                             referrerPolicy="no-referrer"
                             className="absolute inset-0 w-full h-full object-cover opacity-50"

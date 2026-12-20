@@ -9,6 +9,7 @@ import { useBrandProducts, useStore } from '../context/StoreContext';
 import { MakeupService } from '../types/store';
 import { BrandHeader } from './BrandHeader';
 import { ProductArtwork } from './ProductArtwork';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 type GlasskinSectionTab = 'beauty' | 'zen' | 'makeup';
 
@@ -146,7 +147,7 @@ export function GlasskinStore() {
 
           <div className="lg:col-span-6 relative min-h-[340px] lg:min-h-full">
             <img
-              src={brandCfg.heroImage || '/src/assets/images/door_glasskin_nepal_1797315289770.jpg'}
+              src={resolveAssetUrl(brandCfg.heroImage || './src/assets/images/door_glasskin_nepal_1797315289770.jpg')}
               alt={`${brandCfg.name} skincare, cement vessel and scented candle`}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover lg:absolute lg:inset-0"
@@ -404,7 +405,7 @@ export function GlasskinStore() {
                         {/* After layer */}
                         {item.afterImage ? (
                           <img
-                            src={item.afterImage}
+                            src={resolveAssetUrl(item.afterImage)}
                             alt={`${item.title} after`}
                             referrerPolicy="no-referrer"
                             className="absolute inset-0 w-full h-full object-cover"
@@ -424,7 +425,7 @@ export function GlasskinStore() {
                         >
                           {item.beforeImage ? (
                             <img
-                              src={item.beforeImage}
+                              src={resolveAssetUrl(item.beforeImage)}
                               alt={`${item.title} before`}
                               referrerPolicy="no-referrer"
                               className="h-full max-w-none object-cover"
@@ -490,7 +491,7 @@ export function GlasskinStore() {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-5 aspect-[4/3] border border-[#dfd5c0] overflow-hidden">
             <img
-              src={brandCfg.manifestoImage || '/src/assets/images/glasskin_candle_pot_1797315289591.jpg'}
+              src={resolveAssetUrl(brandCfg.manifestoImage || './src/assets/images/glasskin_candle_pot_1797315289591.jpg')}
               alt={`${brandCfg.name} candle pot and skincare`}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"

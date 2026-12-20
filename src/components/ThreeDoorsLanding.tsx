@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { BRAND_PROFILES } from '../data/brandConfig';
 import { useStore } from '../context/StoreContext';
 import { BrandId } from '../types/store';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 const DOOR_ORDER: BrandId[] = ['hellbound', 'glasskin', 'draken'];
 
@@ -171,7 +172,7 @@ export function ThreeDoorsLanding() {
             >
               {/* Full-Height Background Image with Subtle Hover Enlarge */}
               <img
-                src={profile.doorImage}
+                src={resolveAssetUrl(profile.doorImage)}
                 alt={profile.name}
                 referrerPolicy="no-referrer"
                 className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06]"

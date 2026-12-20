@@ -6,6 +6,7 @@ import { useStore } from '../context/StoreContext';
 import { getOrderedUnifiedDesigns } from '../utils/designAdapter';
 import { BrandHeader } from './BrandHeader';
 import { DesignCollectionCard } from './DesignCollectionCard';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function HellBoundStore() {
   const { navigate, mockupTemplates, designCollections, effectiveSiteConfig, lookbook } = useStore();
@@ -102,7 +103,7 @@ export function HellBoundStore() {
 
           <div className="lg:col-span-6 relative min-h-[340px] lg:min-h-full bg-zinc-950">
             <img
-              src={brandCfg.heroImage || '/src/assets/images/door_hell_bound_1797315289349.jpg'}
+              src={resolveAssetUrl(brandCfg.heroImage || './src/assets/images/door_hell_bound_1797315289349.jpg')}
               alt={`${brandCfg.name} motorcycle highway editorial`}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover lg:absolute lg:inset-0"
@@ -162,7 +163,7 @@ export function HellBoundStore() {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-5 aspect-[4/3] border border-zinc-800 overflow-hidden">
             <img
-              src={brandCfg.manifestoImage || '/src/assets/images/hellbound_hero_tee_1797315289101.jpg'}
+              src={resolveAssetUrl(brandCfg.manifestoImage || './src/assets/images/hellbound_hero_tee_1797315289101.jpg')}
               alt={`${brandCfg.name} editorial`}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"

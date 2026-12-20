@@ -25,7 +25,7 @@ export const BRAND_PROFILES: Record<BrandId, BrandProfile> = {
     buttonLabel: 'ENTER HELL BOUND',
     description:
       'Hell Bound Merchandise is made for those who live beyond the ordinary. Inspired by biker culture, long rides, open roads, adventure and streetwear. For those who were born to explore and never meant to follow.',
-    doorImage: '/src/assets/images/door_hell_bound_1797315289349.jpg',
+    doorImage: './src/assets/images/door_hell_bound_1797315289349.jpg',
     instagramHandle: '@hellbound.merchandise',
     instagramUrl: 'https://instagram.com/hellbound.merchandise',
     whatsappNumber: '9779801001101',
@@ -49,7 +49,7 @@ export const BRAND_PROFILES: Record<BrandId, BrandProfile> = {
     buttonLabel: 'ENTER GLASSKIN',
     description:
       'Glasskin Nepal brings together beauty, self-care and peaceful living. Discover premium cosmetics, professional makeup services and carefully selected lifestyle pieces that add a little luxury to everyday life.',
-    doorImage: '/src/assets/images/door_glasskin_nepal_1797315289770.jpg',
+    doorImage: './src/assets/images/door_glasskin_nepal_1797315289770.jpg',
     instagramHandle: '@glasskin.nepal',
     instagramUrl: 'https://instagram.com/glasskin.nepal',
     whatsappNumber: '9779801002202',
@@ -74,7 +74,7 @@ export const BRAND_PROFILES: Record<BrandId, BrandProfile> = {
     buttonLabel: 'ENTER DRAKEN',
     description:
       'Draken Studio is a clothing brand inspired by ancient Japanese aesthetics, forgotten legends, flying dragons, tigers and mythical creatures. Every design represents a story from an ancient world, transformed into wearable art.',
-    doorImage: '/src/assets/images/door_draken_studio_1797315289844.jpg',
+    doorImage: './src/assets/images/door_draken_studio_1797315289844.jpg',
     instagramHandle: '@draken.studio',
     instagramUrl: 'https://instagram.com/draken.studio',
     whatsappNumber: '9779801003303',

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BrandId } from '../types/store';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface ProductArtworkProps {
   brand: BrandId;
@@ -15,6 +16,9 @@ function isSafeDisplayUrl(url: string | undefined): url is string {
   const trimmed = url.trim();
   return (
     trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('./src/assets/') ||
+    trimmed.startsWith('/assets/') ||
+    trimmed.startsWith('./assets/') ||
     trimmed.startsWith('/api/uploads/') ||
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://')
@@ -203,7 +207,7 @@ export function ProductArtwork({
     <div className={`relative overflow-hidden ${className}`}>
       {validUrl ? (
         <img
-          src={imageUrl}
+          src={resolveAssetUrl(imageUrl)}
           alt={alt}
           referrerPolicy="no-referrer"
           loading="lazy"

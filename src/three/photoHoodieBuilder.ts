@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GarmentSilhouette } from '../types/store';
 import { createFabricWeaveMaps } from './fabricTextures';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export interface PhotoHoodieHandle {
   group: THREE.Group;
@@ -63,9 +64,9 @@ function getImagePixels(img: HTMLImageElement): Uint8ClampedArray {
 function loadBaseHoodiePixels(): Promise<BaseHoodiePixels> {
   if (cachedBasePixels) return cachedBasePixels;
   cachedBasePixels = Promise.all([
-    loadCachedImage('/assets/hoodie_clean_front.png'),
-    loadCachedImage('/assets/hoodie_clean_back.png'),
-    loadCachedImage('/assets/hoodie_drawcords_clean.png'),
+    loadCachedImage(resolveAssetUrl('/assets/hoodie_clean_front.png')),
+    loadCachedImage(resolveAssetUrl('/assets/hoodie_clean_back.png')),
+    loadCachedImage(resolveAssetUrl('/assets/hoodie_drawcords_clean.png')),
   ]).then(([frontImg, backImg, cordsImg]) => ({
     front: getImagePixels(frontImg),
     back: getImagePixels(backImg),

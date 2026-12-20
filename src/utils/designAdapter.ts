@@ -94,7 +94,7 @@ export const BRAND_DEFAULT_DETAILS: Record<
       'Dispatched from our Jhamsikhel, Lalitpur studio within 24 hours. Same day / 1–2 business days inside Kathmandu Valley and 3–5 business days across all 77 districts of Nepal.',
     returnsInfo:
       '7-day hassle-free size exchange on unworn garments with original tags attached. Any manufacturing or print defect is replaced free of charge.',
-    lifestylePhoto: '/src/assets/images/hb_lifestyle_streetwear_1797748015214.jpg',
+    lifestylePhoto: './src/assets/images/hb_lifestyle_streetwear_1797748015214.jpg',
   },
   draken: {
     fabricDetails:
@@ -109,13 +109,13 @@ export const BRAND_DEFAULT_DETAILS: Record<
       'Packed in archival matte sleeves and dispatched from our Patan Courtyard Studio. Delivered in 1–2 business days within Kathmandu Valley and 3–5 business days nationwide.',
     returnsInfo:
       '7-day size exchange or store credit on unworn pieces in original archival packaging. Contact our WhatsApp concierge for instant sizing assistance before ordering.',
-    lifestylePhoto: '/src/assets/images/dr_lifestyle_streetwear_1797748016986.jpg',
+    lifestylePhoto: './src/assets/images/dr_lifestyle_streetwear_1797748016986.jpg',
   },
 };
 
 export const DETAIL_MACRO_PHOTOS = {
-  fabric: '/src/assets/images/fabric_heavy_fleece_macro_1797748014900.jpg',
-  print: '/src/assets/images/print_detail_screenprint_macro_1797748015056.jpg',
+  fabric: './src/assets/images/fabric_heavy_fleece_macro_1797748014900.jpg',
+  print: './src/assets/images/print_detail_screenprint_macro_1797748015056.jpg',
 };
 
 const BUILTIN_BY_ID = new Map<string, ClothingDesignCollection>(
