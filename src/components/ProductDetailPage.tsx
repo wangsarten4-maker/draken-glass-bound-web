@@ -7,7 +7,12 @@ import {
   MessageCircle,
   Minus,
   Plus,
+  RotateCcw,
   Ruler,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Truck,
 } from 'lucide-react';
 import {
   BRAND_PROFILES,
@@ -18,8 +23,10 @@ import {
 import { GARMENT_COLORS } from '../data/mockupConfig';
 import { useStore } from '../context/StoreContext';
 import { DEFAULT_APPAREL_SIZES } from '../utils/designAdapter';
+import { resolveAssetUrl } from '../utils/assetUrl';
 import { BrandHeader } from './BrandHeader';
 import { ProductArtwork } from './ProductArtwork';
+import { ProductReviewsSection } from './pdp/ProductReviewsSection';
 import { SizeGuideModal } from './SizeGuideModal';
 
 function resolveColorSwatch(colorName: string): string {
@@ -52,6 +59,7 @@ export function ProductDetailPage() {
     toggleWishlist,
     getInventoryRecordForVariant,
     effectiveSiteConfig,
+    reviews,
   } = useStore();
 
   const product = products.find((p) => p.id === selectedProductId) ?? null;
@@ -139,40 +147,51 @@ export function ProductDetailPage() {
   };
 
   const bgClass = isLight
-    ? 'bg-[#faf8f4] text-[#1f241f]'
+    ? 'bg-[#faf7f1] text-[#221d15]'
     : isDraken
-      ? 'bg-[#090807] text-[#e5dec9]'
-      : 'bg-[#09090b] text-zinc-100';
+      ? 'bg-gradient-to-b from-[#090608] via-[#10070a] to-[#090608] text-[#efe5d0]'
+      : 'bg-[#080706] text-[#ece6dc]';
 
   const dividerColor = isLight
-    ? 'border-[#e3dccb]'
+    ? 'border-[#dfd3bc]'
     : isDraken
-      ? 'border-[#2b2315]'
-      : 'border-zinc-800/80';
+      ? 'border-[#c9a24d]/20'
+      : 'border-[#b89258]/20';
 
   const accentText = isLight
-    ? 'text-[#6b7f6e]'
+    ? 'text-[#8d733e]'
     : isDraken
       ? 'text-[#c9a24d]'
-      : 'text-red-500';
+      : 'text-[#d4b078]';
 
   const primaryBtn = isLight
-    ? 'bg-[#1f241f] hover:bg-[#313831] text-[#faf8f4] font-medium'
+    ? 'bg-[#221d15] hover:bg-[#383022] text-[#faf7f1] font-semibold'
     : isDraken
-      ? 'bg-[#c9a24d] hover:bg-[#d8b463] text-[#090807] font-semibold'
-      : 'bg-red-700 hover:bg-red-600 text-white font-semibold';
+      ? 'bg-[#c9a24d] hover:bg-[#dab560] text-[#090608] font-bold'
+      : 'bg-[#b89258] hover:bg-[#cca468] text-[#090807] font-bold';
 
   const selectedOptionStyle = isLight
-    ? 'border-[#1f241f] text-[#1f241f] bg-[#f1ebe0]'
+    ? 'border-[#b89b5e] text-[#221d15] bg-[#f1e9d9]'
     : isDraken
-      ? 'border-[#c9a24d] text-[#f3ebd7] bg-[#16120c]'
-      : 'border-red-600 text-white bg-[#171214]';
+      ? 'border-[#c9a24d] text-[#f5eedc] bg-[#1b0c10]'
+      : 'border-[#b89258] text-[#f5efe6] bg-[#17120d]';
 
   const idleOptionStyle = isLight
-    ? 'border-[#dcd4c3] text-[#576057] hover:border-[#1f241f] hover:text-[#1f241f]'
+    ? 'border-[#d8cbb2] text-[#5e5444] hover:border-[#b89b5e] hover:text-[#221d15]'
     : isDraken
-      ? 'border-[#2b2315] text-[#b7ae97] hover:border-[#6e5a32] hover:text-[#f3ebd7]'
-      : 'border-zinc-800 text-zinc-400 hover:border-zinc-500 hover:text-white';
+      ? 'border-[#c9a24d]/25 text-[#c0b09a] hover:border-[#c9a24d]/70 hover:text-[#f5eedc]'
+      : 'border-[#b89258]/20 text-[#b4a895] hover:border-[#b89258]/65 hover:text-[#f5efe6]';
+
+  const productReviews = reviews.filter((r) => r.productId === product.id);
+  const reviewCount = productReviews.length;
+  const avgRating =
+    reviewCount > 0
+      ? productReviews.reduce((acc, r) => acc + r.rating, 0) / reviewCount
+      : 0;
+
+  const relatedProducts = products
+    .filter((p) => p.id !== product.id && p.brand === product.brand)
+    .slice(0, 4);
 
   const activePhoto = product.images[activeImageIdx] || '';
 
@@ -253,9 +272,11 @@ export function ProductDetailPage() {
       <BrandHeader
         mode={product.brand}
         navLinks={[
-          { label: profile.shortName, onClick: () => navigate(product.brand), active: true },
-          { label: 'Three Doors', onClick: () => navigate('landing') },
-          { label: 'About', onClick: () => navigate('about') },
+          { label: 'Home', onClick: () => navigate('landing') },
+          { label: 'Shop', onClick: () => navigate(product.brand), active: true },
+          { label: 'Collections', onClick: () => navigate(product.brand) },
+          { label: 'About Us', onClick: () => navigate('about') },
+          { label: 'Community', onClick: () => navigate('community') },
         ]}
       />
 
@@ -306,50 +327,52 @@ export function ProductDetailPage() {
             </div>
           </div>
 
-          {/* 2. Large Product Gallery + Neat Wrapping Thumbnails */}
-          <div className="lg:col-span-7 space-y-4 lg:sticky lg:top-24">
-            <div
-              className={`aspect-[4/4.2] max-h-[600px] overflow-hidden ${
-                isLight ? 'bg-[#f1ebe0]' : 'bg-[#0c0c10]'
-              }`}
-            >
-              <ProductArtwork
-                brand={product.brand}
-                imageUrl={activePhoto}
-                svgVariant={product.svgVariant}
-                alt={product.name}
-                className="w-full h-full"
-                hoverZoom={false}
-              />
-            </div>
+          {/* 2. Large Product Gallery + Vertical Left Thumbnails on Desktop */}
+          <div className="lg:col-span-7 lg:sticky lg:top-24">
+            <div className="flex flex-col-reverse md:flex-row gap-3.5 sm:gap-4 items-start">
+              {product.images.length > 1 && (
+                <div className="w-full md:w-[88px] shrink-0 grid grid-cols-4 md:flex md:flex-col gap-2.5">
+                  {product.images.map((imgUrl, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setActiveImageIdx(idx)}
+                      className={`aspect-square overflow-hidden border transition-opacity ${
+                        idx === activeImageIdx
+                          ? isLight
+                            ? 'border-[#b89b5e] opacity-100'
+                            : isDraken
+                              ? 'border-[#c9a24d] opacity-100'
+                              : 'border-[#b89258] opacity-100'
+                          : 'border-current/15 opacity-55 hover:opacity-90'
+                      }`}
+                    >
+                      <img
+                        src={resolveAssetUrl(imgUrl)}
+                        alt={`${product.name} view ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
 
-            {product.images.length > 1 && (
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-3">
-                {product.images.map((imgUrl, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setActiveImageIdx(idx)}
-                    className={`aspect-square overflow-hidden border-b-2 transition-opacity ${
-                      idx === activeImageIdx
-                        ? isLight
-                          ? 'border-[#1f241f] opacity-100'
-                          : isDraken
-                            ? 'border-[#c9a24d] opacity-100'
-                            : 'border-red-600 opacity-100'
-                        : 'border-transparent opacity-55 hover:opacity-90'
-                    }`}
-                  >
-                    <img
-                      src={imgUrl}
-                      alt={`${product.name} view ${idx + 1}`}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
+              <div
+                className={`flex-1 w-full aspect-[4/4.2] max-h-[600px] overflow-hidden border ${
+                  isLight ? 'bg-[#f1ebe0] border-[#dfd3bc]' : 'bg-[#0c0a09] border-white/10'
+                }`}
+              >
+                <ProductArtwork
+                  brand={product.brand}
+                  imageUrl={activePhoto}
+                  svgVariant={product.svgVariant}
+                  alt={product.name}
+                  className="w-full h-full"
+                  hoverZoom={false}
+                />
               </div>
-            )}
+            </div>
           </div>
 
           {/* 1 (Desktop) + 3–9 Clean Unboxed Selection Panel */}
@@ -391,23 +414,64 @@ export function ProductDetailPage() {
                 )}
               </div>
 
-              <p
-                className={`text-xs font-medium ${
-                  isOutOfStock
-                    ? 'text-red-500'
+              <div className="flex flex-wrap items-center gap-3 text-xs opacity-80">
+                <a
+                  href="#reviews"
+                  className="inline-flex items-center gap-1.5 hover:underline underline-offset-4"
+                >
+                  <Star
+                    className={`w-3.5 h-3.5 ${
+                      reviewCount > 0 ? `fill-current ${accentText}` : 'opacity-35'
+                    }`}
+                  />
+                  <span className="tabular-nums">
+                    {reviewCount > 0
+                      ? `${avgRating.toFixed(1)} (${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'})`
+                      : 'No reviews yet'}
+                  </span>
+                </a>
+                <span aria-hidden="true" className="opacity-35">·</span>
+                <span
+                  className={`font-medium ${
+                    isOutOfStock
+                      ? 'text-red-500'
+                      : isLowStock
+                        ? 'text-amber-500'
+                        : isLight
+                          ? 'text-emerald-700'
+                          : 'text-emerald-400'
+                  }`}
+                >
+                  {isOutOfStock
+                    ? 'Out of Stock'
                     : isLowStock
-                      ? 'text-amber-500'
-                      : isLight
-                        ? 'text-[#4c614f]'
-                        : 'text-emerald-400'
-                }`}
-              >
-                {isOutOfStock
-                  ? 'Out of Stock'
-                  : isLowStock
-                    ? `Low Stock · ${stockCount} left`
-                    : 'In Stock'}
-              </p>
+                      ? `Low Stock · ${stockCount} left`
+                      : 'In Stock'}
+                </span>
+              </div>
+            </div>
+
+            {/* Product Description & 3 Icon Benefits */}
+            <div className="space-y-4">
+              <p className="text-sm opacity-80 leading-relaxed">{product.description}</p>
+              <ul className="grid grid-cols-1 gap-2.5 text-xs opacity-85">
+                <li className="flex items-center gap-2.5">
+                  <Sparkles className={`w-4 h-4 shrink-0 ${accentText}`} />
+                  <span>
+                    {isLight
+                      ? 'Curated luxury quality inspired by Korean Zen rituals'
+                      : 'Small-batch archival quality & finish'}
+                  </span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <ShieldCheck className={`w-4 h-4 shrink-0 ${accentText}`} />
+                  <span>Inspected and carefully packaged in Kathmandu</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <Truck className={`w-4 h-4 shrink-0 ${accentText}`} />
+                  <span>Delivery across Nepal · {delivery.valleyEstimate}</span>
+                </li>
+              </ul>
             </div>
 
             {/* Color Swatches */}
@@ -621,6 +685,120 @@ export function ProductDetailPage() {
             </div>
           </div>
         </div>
+
+        {/* 3 Horizontal Shopping Benefit Items */}
+        <section className={`border-t border-b py-8 grid grid-cols-1 md:grid-cols-3 gap-6 ${dividerColor}`}>
+          <div className="flex items-start gap-3.5">
+            <RotateCcw className={`w-5 h-5 shrink-0 mt-0.5 ${accentText}`} />
+            <div className="space-y-1">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.16em]">Easy Returns</h3>
+              <p className="text-xs opacity-70 leading-relaxed">
+                Simple exchange support within 7 days for eligible unopened items.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3.5">
+            <Truck className={`w-5 h-5 shrink-0 mt-0.5 ${accentText}`} />
+            <div className="space-y-1">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.16em]">
+                {delivery.freeAboveNpr > 0
+                  ? `Free Shipping Above ${formatNpr(delivery.freeAboveNpr)}`
+                  : 'Reliable Nepal Delivery'}
+              </h3>
+              <p className="text-xs opacity-70 leading-relaxed">
+                Valley: {delivery.valleyEstimate} ({formatNpr(delivery.valleyChargeNpr)}) · Outside: {delivery.outsideEstimate}.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3.5">
+            <ShieldCheck className={`w-5 h-5 shrink-0 mt-0.5 ${accentText}`} />
+            <div className="space-y-1">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.16em]">Secure Checkout</h3>
+              <p className="text-xs opacity-70 leading-relaxed">
+                {delivery.codAvailable ? 'Cash on Delivery & ' : ''}verified digital payments via {delivery.onlinePayments.join(', ')}.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Customer Reviews */}
+        <ProductReviewsSection
+          productId={product.id}
+          brand={product.brand}
+          designName={product.name}
+        />
+
+        {/* You May Also Like */}
+        {relatedProducts.length > 0 && (
+          <section className={`border-t pt-14 space-y-8 ${dividerColor}`}>
+            <h2
+              className={`${
+                product.brand === 'hellbound' ? 'font-biker uppercase' : 'font-luxury'
+              } text-3xl font-semibold`}
+            >
+              You May Also Like
+            </h2>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-7">
+              {relatedProducts.map((rel) => {
+                const relPrice = getEffectivePrice(rel.priceNpr, rel.discountedPriceNpr);
+                return (
+                  <div
+                    key={rel.id}
+                    className={`group flex flex-col gap-3 border p-2.5 transition-colors ${
+                      isLight
+                        ? 'border-[#dfd3bc] bg-[#f4eee3] hover:border-[#b89b5e]'
+                        : isDraken
+                          ? 'border-[#c9a24d]/15 bg-[#12080b]/70 hover:border-[#c9a24d]/45'
+                          : 'border-[#b89258]/15 bg-[#0f0d0b] hover:border-[#b89258]/45'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigate('product', rel.id)}
+                      className={`aspect-[4/4.2] w-full overflow-hidden ${
+                        isLight ? 'bg-[#ebe2d2]' : 'bg-[#0a0808]'
+                      }`}
+                    >
+                      <ProductArtwork
+                        brand={rel.brand}
+                        imageUrl={rel.images[0]}
+                        svgVariant={rel.svgVariant}
+                        alt={rel.name}
+                        className="w-full h-full"
+                      />
+                    </button>
+                    <div className="space-y-1 px-1 pb-1">
+                      <p className="text-[10px] uppercase tracking-[0.16em] opacity-55">
+                        {rel.category}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => navigate('product', rel.id)}
+                        className="text-left block w-full"
+                      >
+                        <h3 className="text-sm sm:text-base font-medium group-hover:underline underline-offset-4 line-clamp-1">
+                          {rel.name}
+                        </h3>
+                      </button>
+                      <div className="flex items-center justify-between gap-2 pt-1.5">
+                        <span className={`text-xs sm:text-sm font-semibold tabular-nums ${accentText}`}>
+                          {formatNpr(relPrice)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigate('product', rel.id)}
+                          className={`px-3 py-1.5 border text-[10px] uppercase tracking-[0.14em] transition-colors ${idleOptionStyle}`}
+                        >
+                          View
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </main>
 
       <SizeGuideModal

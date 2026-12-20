@@ -58,15 +58,12 @@ export function normalizeApparelSizes(sizes?: string[]): string[] {
   );
   return filtered.length > 0 ? filtered : [...DEFAULT_APPAREL_SIZES];
 }
+export const EXACT_CLOTHING_COLORS = ['Black', 'White', 'Grey'] as const;
+
 export const DEFAULT_CORE_SILHOUETTES: GarmentSilhouette[] = [
-  'tshirt',
-  'oversized-tee',
   'hoodie',
-  'oversized-hoodie',
-  'cropped-hoodie',
-  'sweatshirt',
+  'tshirt',
   'longsleeve',
-  'polo',
 ];
 
 export const BRAND_DEFAULT_DETAILS: Record<

@@ -6,6 +6,7 @@ export type ActivePage =
   | 'glasskin'
   | 'draken'
   | 'about'
+  | 'community'
   | 'admin'
   | 'product'
   | 'design';
@@ -303,13 +304,51 @@ export interface ProductReview {
   productId: string;
   brand: BrandId;
   authorName: string;
+  authorPhotoUrl?: string;
   rating: number;
   title: string;
   comment: string;
   photoUrls: string[];
   verifiedPurchase: boolean;
+  helpfulCount?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface ReviewReply {
+  id: string;
+  reviewId: string;
+  authorName: string;
+  authorUid: string;
+  comment: string;
+  isAdminReply: boolean;
+  createdAt?: unknown;
+}
+
+export interface CommunityPost {
+  id: string;
+  brand: BrandId;
+  authorName: string;
+  authorUid: string;
+  authorPhotoUrl: string;
+  title: string;
+  body: string;
+  helpfulCount: number;
+  replyCount: number;
+  visible: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CommunityReply {
+  id: string;
+  postId: string;
+  authorName: string;
+  authorUid: string;
+  authorPhotoUrl: string;
+  body: string;
+  isAdminReply: boolean;
+  createdAt?: unknown;
 }
 
 export type OrderStatus =

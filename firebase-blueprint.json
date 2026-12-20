@@ -345,17 +345,19 @@
     },
     "Review": {
       "title": "ProductReview",
-      "description": "Public customer product review with star rating, optional uploaded photos, and admin-verified purchase badge.",
+      "description": "Public customer product review with star rating, optional uploaded photos, optional profile avatar, helpful vote counter, and admin-verified purchase badge.",
       "type": "object",
       "properties": {
         "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "brand": { "type": "string", "enum": ["hellbound", "glasskin", "draken"] },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
         "rating": { "type": "number" },
         "title": { "type": "string", "maxLength": 120 },
         "comment": { "type": "string", "minLength": 1, "maxLength": 1500 },
         "photoUrls": { "type": "array" },
         "verifiedPurchase": { "type": "boolean" },
+        "helpfulCount": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -363,6 +365,57 @@
         "productId", "brand", "authorName", "rating", "title", "comment",
         "photoUrls", "verifiedPurchase", "createdAt", "updatedAt"
       ]
+    },
+    "ReviewReply": {
+      "title": "ReviewReply",
+      "description": "Public reply underneath a customer product review.",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "isAdminReply": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "authorName", "authorUid", "comment", "isAdminReply", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Public community discussion post across the three brands with likes and reply counts.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "enum": ["hellbound", "glasskin", "draken"] },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "title": { "type": "string", "maxLength": 120 },
+        "body": { "type": "string", "minLength": 4, "maxLength": 1500 },
+        "helpfulCount": { "type": "number" },
+        "replyCount": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brand", "authorName", "authorUid", "authorPhotoUrl", "title", "body",
+        "helpfulCount", "replyCount", "visible", "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityReply": {
+      "title": "CommunityReply",
+      "description": "Public reply nested under a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "isAdminReply": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorName", "authorUid", "authorPhotoUrl", "body", "isAdminReply", "createdAt"]
     }
   },
   "firestore": {
@@ -428,7 +481,19 @@
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
-      "description": "Publicly readable customer reviews; public create-only (unverified), admin-only verify/edit/delete."
+      "description": "Publicly readable customer reviews; public create (unverified) and ±1 helpful counter updates; admin verify/edit/delete."
+    },
+    "/reviews/{reviewId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/ReviewReply" },
+      "description": "Publicly readable review replies; public create (non-admin badge enforced), admin delete."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Public community discussion posts; visible items publicly readable, public create and bounded counter updates, admin moderation/delete."
+    },
+    "/communityPosts/{postId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/CommunityReply" },
+      "description": "Publicly readable replies under a community post; public create (non-admin badge enforced), admin delete."
     }
   }
 }

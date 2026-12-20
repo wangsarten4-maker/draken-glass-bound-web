@@ -16,10 +16,21 @@ type GlasskinSectionTab = 'beauty' | 'zen' | 'makeup';
 const BEAUTY_CATEGORIES = ['Skincare', 'Makeup Products', 'Beauty Essentials'];
 const ZEN_CATEGORIES = ['Scented Candles', 'Cement Decorative Pots', 'Candle Pots', 'Lifestyle Gifts'];
 
+const GLASSKIN_DEFAULT_HERO = './src/assets/images/glasskin_zen_boutique_hero_1797775517952.jpg';
+const LEGACY_GLASSKIN_HEROES = new Set([
+  './src/assets/images/door_glasskin_nepal_1797315289770.jpg',
+  '/assets/images/door_glasskin_nepal_1797315289770.jpg',
+]);
+
 export function GlasskinStore() {
   const { navigate, services, portfolio, addToCart, submitBooking, effectiveSiteConfig } = useStore();
   const allProducts = useBrandProducts('glasskin');
   const brandCfg = effectiveSiteConfig.brands.glasskin;
+  const heroImageUrl = useMemo(() => {
+    const raw = (brandCfg.heroImage || '').trim();
+    if (!raw || LEGACY_GLASSKIN_HEROES.has(raw)) return GLASSKIN_DEFAULT_HERO;
+    return raw;
+  }, [brandCfg.heroImage]);
 
   const [activeTab, setActiveTab] = useState<GlasskinSectionTab>('beauty');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -102,56 +113,63 @@ export function GlasskinStore() {
   };
 
   return (
-    <div className="min-h-screen bg-[#faf8f4] text-[#1f241f] flex flex-col">
+    <div className="min-h-screen bg-[#faf7f1] text-[#221d15] flex flex-col">
       <BrandHeader
         mode="glasskin"
         navLinks={[
-          { label: 'Beauty & Skin', onClick: () => switchSection('beauty'), active: activeTab === 'beauty' },
-          { label: 'Zen & Pots', onClick: () => switchSection('zen'), active: activeTab === 'zen' },
+          { label: 'Home', onClick: () => navigate('landing') },
+          { label: 'Shop', onClick: () => switchSection('beauty'), active: activeTab === 'beauty' },
+          { label: 'Collections', onClick: () => switchSection('zen'), active: activeTab === 'zen' },
           { label: 'Makeup Studio', onClick: () => switchSection('makeup'), active: activeTab === 'makeup' },
-          { label: 'Hell Bound', onClick: () => navigate('hellbound') },
-          { label: 'Draken Studio', onClick: () => navigate('draken') },
+          { label: 'Community', onClick: () => navigate('community') },
         ]}
       />
 
-      {/* Serene Korean Luxury Hero */}
-      <section className="border-b border-[#e5dece] bg-[#f4efe5]">
-        <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 items-stretch min-h-[540px]">
-          <div className="lg:col-span-6 px-4 sm:px-8 py-14 lg:py-20 flex flex-col justify-center space-y-6">
-            <p className="text-xs uppercase tracking-[0.26em] text-[#6b7f6e] font-semibold">
-              {brandCfg.heroKicker}
+      {/* Full-Width Luxury Zen Boutique Hero */}
+      <section className="relative w-full min-h-[560px] lg:min-h-[680px] flex items-end lg:items-center overflow-hidden border-b border-[#dfd3bc] bg-[#efe7d8]">
+        <img
+          src={resolveAssetUrl(heroImageUrl)}
+          alt={`${brandCfg.name} luxury Zen boutique`}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#faf7f1]/94 via-[#faf7f1]/72 to-[#faf7f1]/18" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#faf7f1]/85 via-transparent to-transparent lg:from-transparent" />
+
+        <div className="relative z-10 w-full max-w-[1360px] mx-auto px-5 sm:px-10 py-16 lg:py-24">
+          <div className="max-w-xl space-y-6">
+            <p className="text-[11px] uppercase tracking-[0.28em] text-[#8d733e] font-semibold">
+              {brandCfg.heroKicker || 'Luxury Zen Boutique · Korean Skincare'}
             </p>
-            <h1 className="font-luxury text-5xl sm:text-6xl xl:text-7xl font-medium text-[#1f241f] leading-[1.02] text-balance">
+            <h1 className="font-luxury text-5xl sm:text-6xl xl:text-7xl font-medium text-[#221d15] leading-[1.02] text-balance">
               {brandCfg.heroHeadline}
             </h1>
-            <p className="text-sm sm:text-base text-[#4f584f] max-w-xl leading-relaxed">
+            <p className="text-sm sm:text-base text-[#52493b] max-w-lg leading-relaxed">
               {brandCfg.description}
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3.5 pt-2">
               <button
                 type="button"
                 onClick={() => switchSection('beauty')}
-                className="px-6 py-3.5 bg-[#1f241f] hover:bg-[#313831] text-[#faf8f4] text-xs font-semibold uppercase tracking-[0.16em] transition-colors whitespace-nowrap shrink-0"
+                className="px-7 py-3.5 bg-[#221d15] hover:bg-[#372f22] text-[#faf7f1] text-xs font-semibold uppercase tracking-[0.18em] transition-colors whitespace-nowrap shrink-0"
               >
-                {brandCfg.heroPrimaryCta || 'Explore Skincare & Beauty'}
+                {brandCfg.heroPrimaryCta || 'Explore Beauty Boutique'}
               </button>
               <button
                 type="button"
                 onClick={() => switchSection('makeup')}
-                className="px-6 py-3.5 border border-[#b89b5e] text-[#1f241f] hover:bg-[#ebe4d4] text-xs font-semibold uppercase tracking-[0.16em] transition-colors whitespace-nowrap shrink-0"
+                className="px-6 py-3.5 border border-[#b89b5e] bg-[#faf7f1]/75 backdrop-blur-sm text-[#221d15] hover:bg-[#efe6d4] text-xs font-semibold uppercase tracking-[0.18em] transition-colors whitespace-nowrap shrink-0"
               >
                 {brandCfg.heroSecondaryCta || 'Book Bridal Makeup'}
               </button>
             </div>
-          </div>
-
-          <div className="lg:col-span-6 relative min-h-[340px] lg:min-h-full">
-            <img
-              src={resolveAssetUrl(brandCfg.heroImage || './src/assets/images/door_glasskin_nepal_1797315289770.jpg')}
-              alt={`${brandCfg.name} skincare, cement vessel and scented candle`}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover lg:absolute lg:inset-0"
-            />
+            <div className="pt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] uppercase tracking-[0.2em] text-[#73654e]">
+              <span>K-Beauty Rituals</span>
+              <span aria-hidden="true" className="text-[#b89b5e]">·</span>
+              <span>Hand-Poured Zen Candles</span>
+              <span aria-hidden="true" className="text-[#b89b5e]">·</span>
+              <span>Bridal Atelier</span>
+            </div>
           </div>
         </div>
       </section>
@@ -526,6 +544,13 @@ export function GlasskinStore() {
             >
               Instagram {brandCfg.instagramHandle}
             </a>
+            <button
+              type="button"
+              onClick={() => navigate('community')}
+              className="hover:text-[#1f241f] underline underline-offset-4"
+            >
+              Community
+            </button>
             <button
               type="button"
               onClick={() => navigate('landing')}

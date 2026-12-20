@@ -151,6 +151,7 @@ interface StoreContextValue {
     productId: string;
     brand: BrandId;
     authorName: string;
+    authorPhotoUrl?: string;
     rating: number;
     title: string;
     comment: string;
@@ -223,6 +224,8 @@ interface StoreContextValue {
   wishlistIds: string[];
   wishlistOpen: boolean;
   setWishlistOpen: (open: boolean) => void;
+  accountOpen: boolean;
+  setAccountOpen: (open: boolean) => void;
   toggleWishlist: (itemId: string) => void;
   isWishlisted: (itemId: string) => boolean;
   recentlyViewedIds: string[];
@@ -262,7 +265,7 @@ function parseHashRoute(): { page: ActivePage; productId: string | null } {
     return id ? { page: 'design', productId: id } : { page: 'draken', productId: null };
   }
   const clean = hash.split('?')[0];
-  const validPages: ActivePage[] = ['hellbound', 'glasskin', 'draken', 'about', 'admin'];
+  const validPages: ActivePage[] = ['hellbound', 'glasskin', 'draken', 'about', 'community', 'admin'];
   if (validPages.includes(clean as ActivePage)) {
     return { page: clean as ActivePage, productId: null };
   }
@@ -461,6 +464,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [cartOpen, setCartOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
 
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
@@ -1391,21 +1395,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       productId: string;
       brand: BrandId;
       authorName: string;
+      authorPhotoUrl?: string;
       rating: number;
       title: string;
       comment: string;
       photoUrls: string[];
     }): Promise<ProductReview> => {
       const id = makeSafeId('rev');
+      const safeAvatar = payload.authorPhotoUrl ? payload.authorPhotoUrl.trim().slice(0, 500) : '';
       const sanitized = {
         productId: payload.productId.trim().slice(0, 128),
         brand: payload.brand,
         authorName: payload.authorName.trim().slice(0, 80),
+        ...(safeAvatar ? { authorPhotoUrl: safeAvatar } : {}),
         rating: Math.max(1, Math.min(5, Math.round(Number(payload.rating) || 5))),
         title: payload.title.trim().slice(0, 120),
         comment: payload.comment.trim().slice(0, 1500),
         photoUrls: payload.photoUrls.map((u) => u.trim().slice(0, 500)).filter(Boolean).slice(0, 4),
         verifiedPurchase: false,
+        helpfulCount: 0,
       };
       try {
         await setDoc(doc(db, 'reviews', id), {
@@ -2355,6 +2363,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     wishlistIds,
     wishlistOpen,
     setWishlistOpen,
+    accountOpen,
+    setAccountOpen,
     toggleWishlist,
     isWishlisted,
     recentlyViewedIds,

@@ -477,19 +477,78 @@ service cloud.firestore {
           'comment', 'photoUrls', 'verifiedPurchase', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'productId', 'brand', 'authorName', 'rating', 'title',
-          'comment', 'photoUrls', 'verifiedPurchase', 'createdAt', 'updatedAt'
+          'productId', 'brand', 'authorName', 'authorPhotoUrl', 'rating', 'title',
+          'comment', 'photoUrls', 'verifiedPurchase', 'helpfulCount', 'createdAt', 'updatedAt'
         ])
         && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
         && data.brand is string && data.brand in ['hellbound', 'glasskin', 'draken']
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500))
         && data.rating is number && data.rating >= 1 && data.rating <= 5
         && data.title is string && data.title.size() <= 120
         && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1500
         && isValidUrlList(data.photoUrls, 4)
         && data.verifiedPurchase is bool
+        && (!('helpfulCount' in data) || (data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 1000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidReviewReply(data, reviewId) {
+      return data.keys().hasAll([
+          'reviewId', 'authorName', 'authorUid', 'comment', 'isAdminReply', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reviewId', 'authorName', 'authorUid', 'comment', 'isAdminReply', 'createdAt'
+        ])
+        && data.reviewId is string && data.reviewId == reviewId
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 800
+        && data.isAdminReply is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityPost(data) {
+      return data.keys().hasAll([
+          'brand', 'authorName', 'authorUid', 'authorPhotoUrl', 'title',
+          'body', 'helpfulCount', 'replyCount', 'visible', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brand', 'authorName', 'authorUid', 'authorPhotoUrl', 'title',
+          'body', 'helpfulCount', 'replyCount', 'visible', 'createdAt', 'updatedAt'
+        ])
+        && data.brand is string && data.brand in ['hellbound', 'glasskin', 'draken']
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500
+        && data.title is string && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 4 && data.body.size() <= 1500
+        && data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 1000000
+        && data.replyCount is number && data.replyCount >= 0 && data.replyCount <= 1000000
+        && data.visible is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityReply(data, postId) {
+      return data.keys().hasAll([
+          'postId', 'authorName', 'authorUid', 'authorPhotoUrl', 'body', 'isAdminReply', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'postId', 'authorName', 'authorUid', 'authorPhotoUrl', 'body', 'isAdminReply', 'createdAt'
+        ])
+        && data.postId is string && data.postId == postId
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 1000
+        && data.isAdminReply is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuthorUid(uid) {
+      return (isSignedIn() && uid == request.auth.uid) || (!isSignedIn() && uid == 'guest');
     }
 
     // --- Collection Rules ---
@@ -828,18 +887,91 @@ service cloud.firestore {
       allow create: if isValidId(reviewId)
         && isValidReview(incoming())
         && incoming().verifiedPurchase == false
+        && (!('helpfulCount' in incoming()) || incoming().helpfulCount == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isSignedIn()
-        && isValidId(reviewId)
+      allow update: if isValidId(reviewId)
         && isValidReview(incoming())
-        && isAdmin()
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'verifiedPurchase', 'title', 'comment', 'updatedAt'
-        ]);
+        && (
+          (isSignedIn() && isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'verifiedPurchase', 'title', 'comment', 'updatedAt'
+          ]))
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
+            && incoming().helpfulCount is number
+            && incoming().helpfulCount >= 0
+            && incoming().helpfulCount <= 1000000
+            && (
+              incoming().helpfulCount == existing().get('helpfulCount', 0) + 1
+              || incoming().helpfulCount == existing().get('helpfulCount', 0) - 1
+            )
+          )
+        );
       allow delete: if isSignedIn() && isValidId(reviewId) && isAdmin();
+
+      match /replies/{replyId} {
+        allow get: if isValidId(reviewId) && isValidId(replyId);
+        allow list: if isValidId(reviewId) && resource.data.reviewId == reviewId;
+        allow create: if isValidId(reviewId)
+          && isValidId(replyId)
+          && isValidReviewReply(incoming(), reviewId)
+          && isValidAuthorUid(incoming().authorUid)
+          && (incoming().isAdminReply == false || (isSignedIn() && isAdmin()))
+          && incoming().createdAt == request.time;
+        allow delete: if isSignedIn() && isValidId(reviewId) && isValidId(replyId) && isAdmin();
+      }
+    }
+
+    match /communityPosts/{postId} {
+      allow get: if isValidId(postId) && (resource.data.visible == true || (isSignedIn() && isAdmin()));
+      allow list: if resource.data.visible == true || (isSignedIn() && isAdmin());
+      allow create: if isValidId(postId)
+        && isValidCommunityPost(incoming())
+        && isValidAuthorUid(incoming().authorUid)
+        && incoming().helpfulCount == 0
+        && incoming().replyCount == 0
+        && incoming().visible == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId)
+        && isValidCommunityPost(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSignedIn() && isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'visible', 'title', 'body', 'updatedAt'
+          ]))
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
+            && incoming().helpfulCount >= 0
+            && incoming().helpfulCount <= 1000000
+            && (
+              incoming().helpfulCount == existing().helpfulCount + 1
+              || incoming().helpfulCount == existing().helpfulCount - 1
+            )
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['replyCount', 'updatedAt'])
+            && incoming().replyCount >= 0
+            && incoming().replyCount <= 1000000
+            && incoming().replyCount == existing().replyCount + 1
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(postId) && isAdmin();
+
+      match /replies/{replyId} {
+        allow get: if isValidId(postId) && isValidId(replyId);
+        allow list: if isValidId(postId) && resource.data.postId == postId;
+        allow create: if isValidId(postId)
+          && isValidId(replyId)
+          && isValidCommunityReply(incoming(), postId)
+          && isValidAuthorUid(incoming().authorUid)
+          && (incoming().isAdminReply == false || (isSignedIn() && isAdmin()))
+          && incoming().createdAt == request.time;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(replyId) && isAdmin();
+      }
     }
   }
 }

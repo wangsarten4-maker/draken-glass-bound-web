@@ -5,8 +5,10 @@
 
 import { useEffect, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
+import { AccountDrawer } from './components/AccountDrawer';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CartDrawer } from './components/CartDrawer';
+import { CommunityPage } from './components/CommunityPage';
 import { ConciergeDrawer } from './components/ConciergeDrawer';
 import { DesignDetailPage } from './components/DesignDetailPage';
 import { DrakenStore } from './components/DrakenStore';
@@ -80,10 +82,12 @@ function StoreRouter() {
       {activePage === 'draken' && <DrakenStore />}
       {activePage === 'product' && <ProductDetailPage />}
       {activePage === 'about' && <AboutPage />}
+      {activePage === 'community' && <CommunityPage />}
       {activePage === 'admin' && <AdminDashboard />}
       {activePage === 'design' && <DesignDetailPage />}
       <CartDrawer />
       <WishlistDrawer />
+      <AccountDrawer />
       <SearchModal />
       <ConciergeDrawer />
     </>

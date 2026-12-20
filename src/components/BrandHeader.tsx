@@ -1,69 +1,101 @@
-import { ArrowLeft, Heart, Lock, Search, ShoppingBag } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Heart, Menu, Search, ShoppingBag, User, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ActivePage, BrandId } from '../types/store';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface BrandHeaderProps {
-  mode: BrandId | 'about' | 'admin';
-  navLinks: { label: string; onClick: () => void; active?: boolean }[];
+  mode: BrandId | 'about' | 'community' | 'admin';
+  navLinks?: { label: string; onClick: () => void; active?: boolean }[];
 }
 
 const HEADER_THEME: Record<
-  BrandId | 'about' | 'admin',
+  BrandId | 'about' | 'community' | 'admin',
   {
     wrapper: string;
     brandTitle: string;
     titleFont: string;
     link: string;
+    activeLink: string;
     cta: string;
+    mobileBg: string;
   }
 > = {
   hellbound: {
-    wrapper: 'bg-[#0b0b0e]/95 border-zinc-800 text-zinc-100',
+    wrapper: 'bg-[#09090b]/92 border-[#b89258]/20 text-zinc-100',
     brandTitle: 'HELL BOUND',
-    titleFont: 'font-biker tracking-[0.12em] uppercase text-2xl font-extrabold text-white',
-    link: 'text-zinc-400 hover:text-white',
-    cta: 'bg-red-700 hover:bg-red-600 text-white font-biker tracking-[0.12em] uppercase text-sm',
+    titleFont: 'font-biker tracking-[0.12em] uppercase text-xl sm:text-2xl font-extrabold text-white',
+    link: 'text-zinc-400 hover:text-[#d8b47c]',
+    activeLink: 'text-[#d8b47c] border-b border-[#b89258]',
+    cta: 'bg-[#b89258] hover:bg-[#cba468] text-[#09090b] font-semibold text-xs uppercase tracking-[0.14em]',
+    mobileBg: 'bg-[#0b0b0e] border-zinc-800 text-zinc-100',
   },
   glasskin: {
-    wrapper: 'bg-[#faf8f4]/95 border-[#e2dac8] text-[#1f241f]',
+    wrapper: 'bg-[#faf7f1]/94 border-[#d8cbb2] text-[#1f241f]',
     brandTitle: 'GLASSKIN NEPAL',
-    titleFont: 'font-luxury tracking-[0.06em] text-2xl font-semibold text-[#1f241f]',
-    link: 'text-[#5b665c] hover:text-[#1f241f]',
-    cta: 'bg-[#1f241f] hover:bg-[#313831] text-[#faf8f4] text-xs uppercase tracking-[0.14em]',
+    titleFont: 'font-luxury tracking-[0.08em] uppercase text-xl sm:text-2xl font-semibold text-[#1f241f]',
+    link: 'text-[#625c50] hover:text-[#1f241f]',
+    activeLink: 'text-[#1f241f] border-b border-[#b89b5e]',
+    cta: 'bg-[#1f241f] hover:bg-[#313831] text-[#faf7f1] text-xs uppercase tracking-[0.14em]',
+    mobileBg: 'bg-[#faf7f1] border-[#d8cbb2] text-[#1f241f]',
   },
   draken: {
-    wrapper: 'bg-[#090807]/95 border-[#382d18] text-[#e5dec9]',
+    wrapper: 'bg-[#090708]/92 border-[#c9a24d]/25 text-[#f0e6d2]',
     brandTitle: 'DRAKEN STUDIO',
-    titleFont: 'font-luxury tracking-[0.12em] uppercase text-2xl font-semibold text-[#e5dec9]',
-    link: 'text-[#a89c80] hover:text-[#c9a24d]',
-    cta: 'bg-[#c9a24d] hover:bg-[#d8b463] text-[#090807] text-xs font-semibold uppercase tracking-[0.14em]',
+    titleFont: 'font-luxury tracking-[0.12em] uppercase text-xl sm:text-2xl font-semibold text-[#f3ebd7]',
+    link: 'text-[#b5a790] hover:text-[#c9a24d]',
+    activeLink: 'text-[#c9a24d] border-b border-[#c9a24d]',
+    cta: 'bg-[#c9a24d] hover:bg-[#d8b463] text-[#090708] text-xs font-semibold uppercase tracking-[0.14em]',
+    mobileBg: 'bg-[#0e090a] border-[#3d291e] text-[#f0e6d2]',
   },
   about: {
-    wrapper: 'bg-[#0b0b0d]/95 border-neutral-800 text-neutral-100',
+    wrapper: 'bg-[#09090b]/94 border-zinc-800 text-neutral-100',
     brandTitle: 'Three Doors Collective',
-    titleFont: 'font-luxury tracking-[0.06em] text-2xl text-white',
+    titleFont: 'font-luxury tracking-[0.06em] text-xl sm:text-2xl text-white',
     link: 'text-neutral-400 hover:text-white',
-    cta: 'bg-white text-neutral-950 hover:bg-neutral-200 text-xs font-semibold uppercase tracking-wider',
+    activeLink: 'text-white border-b border-[#c9a24d]',
+    cta: 'bg-[#c9a24d] hover:bg-[#d8b463] text-[#09090b] text-xs font-semibold uppercase tracking-[0.14em]',
+    mobileBg: 'bg-[#0b0b0e] border-zinc-800 text-neutral-100',
+  },
+  community: {
+    wrapper: 'bg-[#09090b]/94 border-[#c9a24d]/25 text-neutral-100',
+    brandTitle: 'Three Doors Collective',
+    titleFont: 'font-luxury tracking-[0.06em] text-xl sm:text-2xl text-white',
+    link: 'text-neutral-400 hover:text-[#c9a24d]',
+    activeLink: 'text-[#c9a24d] border-b border-[#c9a24d]',
+    cta: 'bg-[#c9a24d] hover:bg-[#d8b463] text-[#09090b] text-xs font-semibold uppercase tracking-[0.14em]',
+    mobileBg: 'bg-[#0b0b0e] border-zinc-800 text-neutral-100',
   },
   admin: {
     wrapper: 'bg-neutral-950 border-neutral-800 text-neutral-100',
     brandTitle: 'Collective Admin',
-    titleFont: 'font-luxury tracking-[0.05em] text-2xl text-white',
+    titleFont: 'font-luxury tracking-[0.05em] text-xl sm:text-2xl text-white',
     link: 'text-neutral-400 hover:text-white',
+    activeLink: 'text-white border-b border-white',
     cta: 'bg-white text-neutral-950 hover:bg-neutral-200 text-xs font-semibold uppercase tracking-wider',
+    mobileBg: 'bg-neutral-950 border-neutral-800 text-neutral-100',
   },
 };
 
 export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
   const {
     navigate,
+    activePage,
     cartCount,
     setCartOpen,
     setSearchOpen,
+    setAccountOpen,
     wishlistIds,
     setWishlistOpen,
+    user,
     effectiveSiteConfig,
   } = useStore();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [activePage]);
+
   const t = HEADER_THEME[mode];
   const brandCfg =
     mode === 'hellbound' || mode === 'glasskin' || mode === 'draken'
@@ -73,50 +105,121 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
     ? mode === 'glasskin' || mode === 'draken'
       ? brandCfg.name
       : brandCfg.shortName
-    : mode === 'about'
+    : mode === 'about' || mode === 'community'
       ? effectiveSiteConfig.collectiveName
       : t.brandTitle;
 
+  const isBrandMode = mode === 'hellbound' || mode === 'glasskin' || mode === 'draken';
+
+  const scrollOrNavigate = (brand: BrandId, sectionId: string) => {
+    setMobileMenuOpen(false);
+    if (activePage === brand) {
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      navigate(brand);
+      window.setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+      }, 120);
+    }
+  };
+
+  const defaultLinks: { label: string; onClick: () => void; active?: boolean }[] = isBrandMode
+    ? [
+        {
+          label: 'Home',
+          onClick: () => navigate('landing'),
+        },
+        {
+          label: 'Shop',
+          onClick: () =>
+            scrollOrNavigate(
+              mode,
+              mode === 'hellbound'
+                ? 'hb-collection'
+                : mode === 'draken'
+                  ? 'dr-collection'
+                  : 'gk-showcase'
+            ),
+          active: activePage === mode,
+        },
+        {
+          label: 'Collections',
+          onClick: () =>
+            scrollOrNavigate(
+              mode,
+              mode === 'hellbound'
+                ? 'hb-collection'
+                : mode === 'draken'
+                  ? 'dr-collection'
+                  : 'gk-showcase'
+            ),
+        },
+        {
+          label: 'About Us',
+          onClick: () => navigate('about'),
+        },
+        {
+          label: 'Community',
+          onClick: () => navigate('community'),
+        },
+      ]
+    : navLinks && navLinks.length > 0
+      ? navLinks
+      : [
+          { label: 'Home', onClick: () => navigate('landing') },
+          { label: 'Hell Bound', onClick: () => navigate('hellbound') },
+          { label: 'Glasskin', onClick: () => navigate('glasskin') },
+          { label: 'Draken', onClick: () => navigate('draken') },
+          { label: 'About Us', onClick: () => navigate('about'), active: activePage === 'about' },
+          { label: 'Community', onClick: () => navigate('community'), active: activePage === 'community' },
+        ];
+
   return (
     <header className={`sticky top-0 z-40 border-b backdrop-blur-md ${t.wrapper}`}>
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand wordmark + Return to Three Doors */}
-        <div className="flex items-center gap-4 shrink-0">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
+        {/* Zone 1: Brand Logo & Wordmark */}
+        <div className="flex items-center gap-3 shrink-0">
+          {mode !== 'admin' && (
+            <button
+              type="button"
+              onClick={() => navigate('landing')}
+              title="All Three Stores"
+              aria-label="Back to Three Doors Home"
+              className={`hidden sm:inline-flex p-1.5 opacity-70 hover:opacity-100 transition-opacity ${t.link}`}
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => navigate('landing')}
-            title="Back to Three Doors"
-            aria-label="Back to Three Doors"
-            className={`p-2 border border-current/20 hover:border-current/50 transition-colors ${t.link}`}
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate((mode === 'about' || mode === 'admin' ? mode : mode) as ActivePage)}
+            onClick={() =>
+              navigate(
+                (mode === 'community' ? 'landing' : mode) as ActivePage
+              )
+            }
             className={`inline-flex items-center gap-2.5 ${t.titleFont} whitespace-nowrap shrink-0`}
           >
             {brandCfg?.logoUrl && (
               <img
-                src={brandCfg.logoUrl}
+                src={resolveAssetUrl(brandCfg.logoUrl)}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="h-7 w-auto max-w-[120px] object-contain"
+                className="h-7 w-auto max-w-[110px] object-contain"
               />
             )}
             <span>{displayTitle}</span>
           </button>
         </div>
 
-        {/* Zone 2: 4-5 concise single-line nav links */}
-        <nav className="hidden lg:flex items-center gap-6 text-sm">
-          {navLinks.map((item) => (
+        {/* Zone 2: Clean Single-Line Navigation */}
+        <nav className="hidden lg:flex items-center gap-7 text-xs uppercase tracking-[0.16em]">
+          {defaultLinks.map((item) => (
             <button
               key={item.label}
               type="button"
               onClick={item.onClick}
-              className={`transition-colors whitespace-nowrap shrink-0 ${
-                item.active ? 'underline underline-offset-8 font-medium' : t.link
+              className={`pb-1 transition-colors whitespace-nowrap shrink-0 ${
+                item.active ? t.activeLink : t.link
               }`}
             >
               {item.label}
@@ -124,51 +227,104 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
           ))}
         </nav>
 
-        {/* Zone 3: Search + Primary Cart Action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Search, Account, Bag */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search store"
+            title="Search"
             className={`p-2 transition-colors ${t.link}`}
           >
             <Search className="w-4 h-4" />
           </button>
+
           {mode !== 'admin' && (
             <button
               type="button"
               onClick={() => setWishlistOpen(true)}
               aria-label={`Wishlist (${wishlistIds.length} saved)`}
               title="Wishlist"
-              className={`relative p-2 transition-colors ${t.link}`}
+              className={`hidden sm:inline-flex relative p-2 transition-colors ${t.link}`}
             >
               <Heart className={`w-4 h-4 ${wishlistIds.length > 0 ? 'fill-current' : ''}`} />
               {wishlistIds.length > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-red-700 text-white text-[9px] font-bold leading-4 text-center tabular-nums">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-[#b89258] text-[#09090b] text-[9px] font-bold leading-4 text-center tabular-nums">
                   {wishlistIds.length}
                 </span>
               )}
             </button>
           )}
+
           <button
             type="button"
-            onClick={() => navigate('admin')}
-            aria-label="Admin Dashboard"
-            className={`hidden sm:inline-flex p-2 transition-colors ${t.link}`}
-            title="Admin Dashboard"
+            onClick={() => setAccountOpen(true)}
+            aria-label="Account"
+            title={user ? user.displayName || user.email || 'Account' : 'Account'}
+            className={`p-2 transition-colors ${t.link}`}
           >
-            <Lock className="w-4 h-4" />
+            {user?.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-5 h-5 rounded-full object-cover ring-1 ring-current/40"
+              />
+            ) : (
+              <User className="w-4 h-4" />
+            )}
           </button>
+
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            className={`inline-flex items-center gap-2 px-4 py-2 transition-colors whitespace-nowrap shrink-0 ${t.cta}`}
+            className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 transition-colors whitespace-nowrap shrink-0 ${t.cta}`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
-            <span>Bag ({cartCount})</span>
+            <span className="tabular-nums">Bag ({cartCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Toggle navigation menu"
+            className={`lg:hidden p-2 transition-colors ${t.link}`}
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
         </div>
       </div>
+
+      {/* Responsive Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className={`lg:hidden border-t px-5 py-4 space-y-2 ${t.mobileBg}`}>
+          {defaultLinks.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                item.onClick();
+              }}
+              className="block w-full text-left py-2.5 text-xs uppercase tracking-[0.18em] opacity-85 hover:opacity-100"
+            >
+              {item.label}
+            </button>
+          ))}
+          {mode !== 'admin' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setWishlistOpen(true);
+              }}
+              className="block w-full text-left py-2.5 text-xs uppercase tracking-[0.18em] opacity-85 hover:opacity-100 border-t border-current/10 mt-2 pt-3"
+            >
+              Wishlist ({wishlistIds.length})
+            </button>
+          )}
+        </div>
+      )}
     </header>
   );
 }

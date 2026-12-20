@@ -6,7 +6,6 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { BRAND_DEFAULT_DETAILS, DETAIL_MACRO_PHOTOS } from '../../utils/designAdapter';
 import { resolveBrandBackground } from '../../data/studioEnvironments';
 import { GarmentSilhouette } from '../../types/store';
 import { resolveAssetUrl } from '../../utils/assetUrl';
@@ -46,8 +45,8 @@ export function ProductGallery({
   extraPhotos,
 }: ProductGalleryProps) {
   const isDraken = brand === 'draken';
-  const accentText = isDraken ? 'text-[#c9a24d]' : 'text-red-500';
-  const activeBorder = isDraken ? 'border-[#c9a24d]' : 'border-red-600';
+  const accentText = isDraken ? 'text-[#c9a24d]' : 'text-[#d4b078]';
+  const activeBorder = isDraken ? 'border-[#c9a24d]' : 'border-[#b89258]';
   const bgPreset = useMemo(
     () =>
       resolveBrandBackground(
@@ -58,58 +57,26 @@ export function ProductGallery({
   );
 
   const slides: GallerySlide[] = useMemo(() => {
-    const defaults = BRAND_DEFAULT_DETAILS[brand];
     const base: GallerySlide[] = [
       {
-        id: '3d-studio',
-        label: '3D',
-        caption: `360° ${silhouetteLabel} · ${colorName}`,
-        kind: '3d',
-      },
-      {
         id: 'front-view',
-        label: 'Front',
+        label: 'Front View',
         caption: `${designName} — Front View in ${colorName}`,
         kind: 'composite-front',
         imageUrl: resolveAssetUrl('/assets/hoodie_clean_front.png'),
       },
       {
         id: 'back-view',
-        label: 'Back',
+        label: 'Back View',
         caption: `${designName} — Back View in ${colorName}`,
         kind: 'composite-back',
         imageUrl: resolveAssetUrl('/assets/hoodie_clean_back.png'),
       },
       {
-        id: 'side-view',
-        label: 'Detail',
-        caption: `${designName} — Sleeve Print Detail`,
-        kind: 'composite-side',
-        imageUrl: sleeveArtworkUrl || frontArtworkUrl,
-      },
-      {
-        id: 'fabric-macro',
-        label: 'Fabric',
-        caption: 'Heavyweight cotton fleece texture & flatlock seams',
-        kind: 'photo',
-        imageUrl: DETAIL_MACRO_PHOTOS.fabric,
-      },
-      {
-        id: 'print-macro',
-        label: 'Print',
-        caption: 'Cured silkscreen ink & crisp linework finish',
-        kind: 'photo',
-        imageUrl: DETAIL_MACRO_PHOTOS.print,
-      },
-      {
-        id: 'lifestyle',
-        label: 'Look',
-        caption:
-          brand === 'hellbound'
-            ? 'Hell Bound editorial campaign'
-            : 'Draken Studio editorial campaign',
-        kind: 'photo',
-        imageUrl: defaults.lifestylePhoto,
+        id: '3d-studio',
+        label: '360° View',
+        caption: `360° ${silhouetteLabel} · ${colorName}`,
+        kind: '3d',
       },
     ];
 
@@ -118,7 +85,7 @@ export function ProductGallery({
       .forEach((url, idx) => {
         base.push({
           id: `custom-${idx}`,
-          label: `Photo ${idx + 1}`,
+          label: `Studio ${idx + 1}`,
           caption: `${designName} — Studio Photo ${idx + 1}`,
           kind: 'photo',
           imageUrl: url,
@@ -126,7 +93,7 @@ export function ProductGallery({
       });
 
     return base;
-  }, [brand, designName, silhouetteLabel, colorName, frontArtworkUrl, sleeveArtworkUrl, extraPhotos]);
+  }, [designName, silhouetteLabel, colorName, extraPhotos]);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
@@ -357,10 +324,80 @@ export function ProductGallery({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col-reverse md:flex-row gap-3.5 sm:gap-4 items-start">
+      {/* Vertical Thumbnail Strip on Left (Desktop) / Horizontal Row (Mobile) */}
+      <div className="w-full md:w-[88px] lg:w-[94px] shrink-0 grid grid-cols-3 md:flex md:flex-col gap-2.5">
+        {slides.map((slide, idx) => {
+          const isActive = idx === activeIndex;
+          return (
+            <button
+              key={slide.id}
+              type="button"
+              onClick={() => {
+                setActiveIndex(idx);
+                setIsHoverZooming(false);
+              }}
+              aria-label={`View ${slide.label}`}
+              className={`group text-left transition-all focus-visible:outline-none ${
+                isActive ? 'opacity-100' : 'opacity-55 hover:opacity-90'
+              }`}
+            >
+              <div
+                className={`relative aspect-[4/4.4] w-full bg-[#0d0b0a] overflow-hidden border transition-colors ${
+                  isActive ? activeBorder : 'border-white/10'
+                }`}
+              >
+                {slide.kind === '3d' ? (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-[#110d0b]">
+                    <Box className={`w-5 h-5 ${accentText}`} />
+                    <span className="text-[9px] uppercase tracking-[0.14em] text-[#e6dccb] font-semibold">
+                      360°
+                    </span>
+                  </div>
+                ) : slide.kind === 'composite-front' || slide.kind === 'composite-back' ? (
+                  <div className="relative w-full h-full flex items-center justify-center p-1.5 bg-[#12100e]">
+                    {slide.imageUrl && (
+                      <img
+                        src={slide.imageUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                        style={{
+                          filter: isLightGarment ? 'brightness(1.05)' : 'brightness(0.6)',
+                        }}
+                      />
+                    )}
+                    <img
+                      src={slide.kind === 'composite-front' ? frontArtworkUrl : backArtworkUrl}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="absolute w-5 h-5 object-contain top-[30%] left-1/2 -translate-x-1/2"
+                    />
+                  </div>
+                ) : (
+                  <img
+                    src={resolveAssetUrl(slide.imageUrl)}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                )}
+              </div>
+              <span
+                className={`block text-center text-[10px] tracking-wide mt-1 ${
+                  isActive ? 'text-white font-medium' : 'text-zinc-400'
+                }`}
+              >
+                {slide.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Main Large Product Visual */}
       <div
-        className="relative bg-[#08080a] overflow-hidden group"
+        className="relative flex-1 w-full bg-[#080706] border border-white/10 overflow-hidden group"
         onMouseEnter={() => {
           if (current.kind !== '3d') setIsHoverZooming(true);
         }}
@@ -415,80 +452,6 @@ export function ProductGallery({
             </button>
           </>
         )}
-      </div>
-
-      {/* Neat Wrapping Thumbnail Grid (zero horizontal scroll!) */}
-      <div className="grid grid-cols-4 sm:grid-cols-7 gap-2.5">
-        {slides.map((slide, idx) => {
-          const isActive = idx === activeIndex;
-          return (
-            <button
-              key={slide.id}
-              type="button"
-              onClick={() => {
-                setActiveIndex(idx);
-                setIsHoverZooming(false);
-              }}
-              className={`group text-left transition-opacity focus-visible:outline-none ${
-                isActive ? 'opacity-100' : 'opacity-55 hover:opacity-90'
-              }`}
-            >
-              <div
-                className={`relative aspect-square w-full bg-[#0d0d11] overflow-hidden border-b-2 transition-colors ${
-                  isActive ? activeBorder : 'border-transparent'
-                }`}
-              >
-                {slide.kind === '3d' ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-zinc-950">
-                    <Box className={`w-4 h-4 ${accentText}`} />
-                    <span className="text-[9px] uppercase tracking-[0.14em] text-zinc-300">
-                      360°
-                    </span>
-                  </div>
-                ) : slide.kind === 'composite-front' || slide.kind === 'composite-back' ? (
-                  <div className="relative w-full h-full flex items-center justify-center p-1.5 bg-zinc-950">
-                    {slide.imageUrl && (
-                      <img
-                        src={slide.imageUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain"
-                        style={{
-                          filter: isLightGarment ? 'brightness(1.05)' : 'brightness(0.6)',
-                        }}
-                      />
-                    )}
-                    <img
-                      src={slide.kind === 'composite-front' ? frontArtworkUrl : backArtworkUrl}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="absolute w-4 h-4 object-contain top-[30%] left-1/2 -translate-x-1/2"
-                    />
-                  </div>
-                ) : slide.kind === 'composite-side' ? (
-                  <div className="w-full h-full flex items-center justify-center p-2 bg-zinc-950">
-                    <img
-                      src={slide.imageUrl || frontArtworkUrl}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                ) : (
-                  <img
-                    src={slide.imageUrl}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                )}
-              </div>
-              <span className="block text-center text-[10px] tracking-wide mt-1.5 text-zinc-400">
-                {slide.label}
-              </span>
-            </button>
-          );
-        })}
       </div>
 
       {/* Fullscreen Lightbox */}

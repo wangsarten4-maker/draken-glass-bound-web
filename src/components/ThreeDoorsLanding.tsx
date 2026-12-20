@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ArrowRight, Lock, Search, ShoppingBag } from 'lucide-react';
+import { ArrowRight, Lock, Search, ShoppingBag, User as UserIcon } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BRAND_PROFILES } from '../data/brandConfig';
 import { useStore } from '../context/StoreContext';
 import { BrandId } from '../types/store';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { SakuraPetals } from './SakuraPetals';
 
 const DOOR_ORDER: BrandId[] = ['hellbound', 'glasskin', 'draken'];
 
@@ -25,57 +26,65 @@ const PANEL_STYLES: Record<
   }
 > = {
   hellbound: {
-    baseBg: 'bg-[#09090b]',
-    scrim:
-      'bg-gradient-to-b from-black/65 via-black/55 to-black/80 group-hover:from-black/50 group-hover:via-black/45 group-hover:to-black/75 transition-colors duration-500',
-    hoverBorder: 'group-hover:border-red-600/80',
-    doorDivider: 'lg:border-r lg:border-white/15',
-    kicker: 'Biker Culture · Streetwear',
-    kickerColor: 'text-red-400',
-    titleClass:
-      'font-biker text-3xl sm:text-4xl xl:text-5xl font-extrabold uppercase tracking-[0.06em] text-white leading-none',
-    taglineClass: 'text-xs sm:text-sm uppercase tracking-[0.2em] text-red-400 font-semibold',
-    descClass: 'text-xs sm:text-sm text-zinc-200/90 max-w-xs mx-auto leading-relaxed',
-    detailText: 'Heavyweight Tees · Hoodies · Riding Gear',
-    buttonClass:
-      'bg-red-700 hover:bg-red-600 text-white border border-red-500/60 font-biker tracking-[0.18em] text-sm sm:text-base uppercase',
-  },
-  glasskin: {
-    baseBg: 'bg-[#ebe4d6]',
-    scrim:
-      'bg-gradient-to-b from-[#1e231e]/55 via-[#1e231e]/45 to-[#1e231e]/70 group-hover:from-[#1e231e]/40 group-hover:via-[#1e231e]/35 group-hover:to-[#1e231e]/60 transition-colors duration-500',
-    hoverBorder: 'group-hover:border-[#e6d5ad]/90',
-    doorDivider: 'lg:border-r lg:border-white/15',
-    kicker: 'Korean Beauty · Zen Living',
-    kickerColor: 'text-[#e8d9b5]',
-    titleClass:
-      'font-luxury text-3xl sm:text-4xl xl:text-5xl font-semibold tracking-[0.04em] text-[#faf8f4] leading-none',
-    taglineClass: 'font-luxury italic text-base sm:text-lg text-[#f2e6ca]',
-    descClass: 'text-xs sm:text-sm text-[#f4efe5]/90 max-w-xs mx-auto leading-relaxed',
-    detailText: 'Skincare · Bridal Makeup · Cement Pots & Candles',
-    buttonClass:
-      'bg-[#faf8f4] hover:bg-[#efe8d8] text-[#1f241f] border border-[#e6d5ad] font-semibold tracking-[0.16em] text-xs uppercase',
-  },
-  draken: {
     baseBg: 'bg-[#090807]',
     scrim:
-      'bg-gradient-to-b from-[#090807]/65 via-[#090807]/50 to-[#090807]/80 group-hover:from-[#090807]/50 group-hover:via-[#090807]/40 group-hover:to-[#090807]/75 transition-colors duration-500',
-    hoverBorder: 'group-hover:border-[#c9a24d]/90',
-    doorDivider: '',
-    kicker: 'Ancient Japanese Mythology',
-    kickerColor: 'text-[#c9a24d]',
+      'bg-gradient-to-b from-[#0b0a09]/70 via-[#090807]/45 to-[#090807]/85 group-hover:from-[#0b0a09]/55 group-hover:via-[#090807]/35 group-hover:to-[#090807]/80 transition-colors duration-500',
+    hoverBorder: 'group-hover:border-[#b89258]/80',
+    doorDivider: 'lg:border-r lg:border-[#b89258]/20',
+    kicker: 'Biker Clubhouse · Garage Couture',
+    kickerColor: 'text-[#d4b078]',
     titleClass:
-      'font-luxury text-3xl sm:text-4xl xl:text-5xl font-semibold uppercase tracking-[0.1em] text-[#f3ebd7] leading-none',
-    taglineClass: 'text-xs sm:text-sm uppercase tracking-[0.18em] text-[#c9a24d]',
-    descClass: 'text-xs sm:text-sm text-[#e5dec9]/90 max-w-xs mx-auto leading-relaxed',
-    detailText: 'Dragons · Tigers · Limited Wearable Art',
+      'font-biker text-3xl sm:text-4xl xl:text-5xl font-extrabold uppercase tracking-[0.06em] text-[#f5efe6] leading-none',
+    taglineClass: 'text-xs sm:text-sm uppercase tracking-[0.2em] text-[#b89258] font-semibold',
+    descClass: 'text-xs sm:text-sm text-[#e0d7c8]/90 max-w-xs mx-auto leading-relaxed',
+    detailText: 'Heavyweight Hoodies · Tees · Long Sleeves',
     buttonClass:
-      'bg-[#c9a24d] hover:bg-[#d8b463] text-[#090807] border border-[#f0d592]/50 font-bold tracking-[0.16em] text-xs uppercase',
+      'bg-[#b89258] hover:bg-[#cca468] text-[#0b0907] border border-[#e2c28b]/50 font-biker tracking-[0.18em] text-sm sm:text-base uppercase',
+  },
+  glasskin: {
+    baseBg: 'bg-[#efe8da]',
+    scrim:
+      'bg-gradient-to-b from-[#231e16]/50 via-[#2a2318]/38 to-[#1f1a13]/72 group-hover:from-[#231e16]/35 group-hover:via-[#2a2318]/28 group-hover:to-[#1f1a13]/62 transition-colors duration-500',
+    hoverBorder: 'group-hover:border-[#e6cfa0]/90',
+    doorDivider: 'lg:border-r lg:border-[#b89b5e]/25',
+    kicker: 'Luxury Zen Boutique · K-Beauty',
+    kickerColor: 'text-[#f0dfc0]',
+    titleClass:
+      'font-luxury text-3xl sm:text-4xl xl:text-5xl font-semibold tracking-[0.04em] text-[#faf7f1] leading-none',
+    taglineClass: 'font-luxury italic text-base sm:text-lg text-[#f3e5c5]',
+    descClass: 'text-xs sm:text-sm text-[#f7f1e6]/90 max-w-xs mx-auto leading-relaxed',
+    detailText: 'Skincare · Bridal Makeup · Zen Ceramics',
+    buttonClass:
+      'bg-[#faf7f1] hover:bg-[#f2e8d5] text-[#241e16] border border-[#d6be8a] font-semibold tracking-[0.16em] text-xs uppercase',
+  },
+  draken: {
+    baseBg: 'bg-[#090608]',
+    scrim:
+      'bg-gradient-to-b from-[#16070a]/68 via-[#120608]/45 to-[#090608]/85 group-hover:from-[#16070a]/52 group-hover:via-[#120608]/35 group-hover:to-[#090608]/78 transition-colors duration-500',
+    hoverBorder: 'group-hover:border-[#c9a24d]/85',
+    doorDivider: '',
+    kicker: 'Japanese Luxury Streetwear',
+    kickerColor: 'text-[#e3c06e]',
+    titleClass:
+      'font-luxury text-3xl sm:text-4xl xl:text-5xl font-semibold uppercase tracking-[0.1em] text-[#f5eedc] leading-none',
+    taglineClass: 'text-xs sm:text-sm uppercase tracking-[0.18em] text-[#c9a24d]',
+    descClass: 'text-xs sm:text-sm text-[#e8dfd0]/90 max-w-xs mx-auto leading-relaxed',
+    detailText: 'Dragons · Red Moon · Limited Editions',
+    buttonClass:
+      'bg-[#c9a24d] hover:bg-[#dab560] text-[#090608] border border-[#f2d896]/55 font-bold tracking-[0.16em] text-xs uppercase',
   },
 };
 
 export function ThreeDoorsLanding() {
-  const { navigate, cartCount, setCartOpen, setSearchOpen, effectiveSiteConfig } = useStore();
+  const {
+    navigate,
+    cartCount,
+    setCartOpen,
+    setSearchOpen,
+    setAccountOpen,
+    user,
+    effectiveSiteConfig,
+  } = useStore();
   const [enteringBrand, setEnteringBrand] = useState<BrandId | null>(null);
 
   const handleEnterDoor = (brand: BrandId) => {
@@ -87,25 +96,32 @@ export function ThreeDoorsLanding() {
   };
 
   return (
-    <div className="relative w-full h-[100dvh] min-h-[620px] lg:min-h-0 lg:h-screen lg:overflow-hidden bg-[#070709] text-white select-none">
+    <div className="relative w-full h-[100dvh] min-h-[620px] lg:min-h-0 lg:h-screen lg:overflow-hidden bg-[#070606] text-white select-none">
       {/* Minimal Floating 3-Zone Top Overlay Bar */}
-      <header className="absolute top-0 inset-x-0 z-30 bg-gradient-to-b from-black/75 via-black/35 to-transparent">
-        <div className="w-full px-4 sm:px-8 h-14 flex items-center justify-between gap-8">
+      <header className="absolute top-0 inset-x-0 z-30 bg-gradient-to-b from-black/78 via-black/38 to-transparent">
+        <div className="w-full px-4 sm:px-8 h-14 flex items-center justify-between gap-6">
           <button
             type="button"
             onClick={() => navigate('landing')}
-            className="font-luxury text-lg sm:text-xl tracking-[0.06em] text-white whitespace-nowrap shrink-0"
+            className="font-luxury text-lg sm:text-xl tracking-[0.06em] text-[#faf5ea] whitespace-nowrap shrink-0"
           >
             {effectiveSiteConfig.collectiveName}
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs uppercase tracking-[0.16em] text-neutral-200/90">
+          <nav className="hidden md:flex items-center gap-6 text-[11px] uppercase tracking-[0.18em] text-[#e5dccb]/90">
             <button
               type="button"
               onClick={() => navigate('about')}
               className="hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
               {effectiveSiteConfig.navLabels.about}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('community')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Community
             </button>
             <button
               type="button"
@@ -117,27 +133,36 @@ export function ThreeDoorsLanding() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search products"
-              className="p-2 text-neutral-200 hover:text-white transition-colors"
+              className="p-2 text-[#e5dccb] hover:text-white transition-colors"
             >
               <Search className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => navigate('admin')}
-              aria-label="Admin Dashboard"
-              className="md:hidden p-2 text-neutral-200 hover:text-white transition-colors"
+              onClick={() => setAccountOpen(true)}
+              aria-label="Account"
+              className="p-2 text-[#e5dccb] hover:text-white transition-colors"
             >
-              <Lock className="w-4 h-4" />
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Account'}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover border border-[#c9a24d]/70"
+                />
+              ) : (
+                <UserIcon className="w-4 h-4" />
+              )}
             </button>
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white/95 hover:bg-white text-neutral-950 text-xs font-semibold tracking-wider uppercase transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-[#faf6ee] hover:bg-white text-[#0d0b09] text-xs font-semibold tracking-wider uppercase transition-colors whitespace-nowrap shrink-0"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>Bag ({cartCount})</span>
@@ -147,7 +172,7 @@ export function ThreeDoorsLanding() {
       </header>
 
       {/* THREE FULL-HEIGHT VERTICAL DOOR PANELS (33.33% EACH ON DESKTOP, COMPACT STACK ON MOBILE) */}
-      <h1 className="sr-only">Three Doors Collective — Hell Bound Merchandise, Glasskin Nepal, Draken Studio</h1>
+      <h1 className="sr-only">Three Doors Collective — Hell Bound Merchandise, Glass Skin Nepal, Draken Studio</h1>
       <main className="w-full h-full grid grid-cols-1 grid-rows-3 lg:grid-cols-3 lg:grid-rows-1">
         {DOOR_ORDER.map((brandId, index) => {
           const profile = effectiveSiteConfig.brands[brandId] ?? BRAND_PROFILES[brandId];
@@ -166,7 +191,7 @@ export function ThreeDoorsLanding() {
                   handleEnterDoor(brandId);
                 }
               }}
-              className={`group relative w-full h-full overflow-hidden cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400 ${style.baseBg} ${style.doorDivider} ${
+              className={`group relative w-full h-full overflow-hidden cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c9a24d] ${style.baseBg} ${style.doorDivider} ${
                 index === 0 ? 'pt-10 lg:pt-0' : ''
               }`}
             >
@@ -180,6 +205,9 @@ export function ThreeDoorsLanding() {
 
               {/* Measured Contrast Scrim */}
               <div className={`absolute inset-0 ${style.scrim}`} />
+
+              {/* Subtle drifting sakura petals on Draken door */}
+              {brandId === 'draken' && <SakuraPetals />}
 
               {/* Subtle Architectural Inner Door Frame */}
               <div
