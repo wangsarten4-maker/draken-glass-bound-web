@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { CloudUpload, KeyRound, Plus, Ruler, Save, ShieldCheck, Trash2, Truck } from 'lucide-react';
+import { CloudUpload, KeyRound, Ruler, Save, ShieldCheck, Truck } from 'lucide-react';
 import { APPAREL_SIZE_CHARTS, ApparelGuideId } from '../../data/sizeGuideData';
 import { useStore } from '../../context/StoreContext';
-import { ADMIN_EMAIL } from '../../firebase';
+import { ALLOWED_ADMIN_EMAILS } from '../../firebase';
 import { DeliveryConfig, SizeMeasurementRowData } from '../../types/store';
 import {
   ADMIN_CARD_CLASS,
@@ -16,19 +16,14 @@ import {
 export function AdminSettingsView({ notify, setError }: AdminViewProps) {
   const {
     user,
-    admins,
     catalogSeeded,
     seedStarterCatalogToCloud,
     sendPasswordReset,
-    addAdminUser,
-    removeAdminUser,
     effectiveSiteConfig,
     publishDraftConfig,
   } = useStore();
 
   const [tab, setTab] = useState<'access' | 'delivery' | 'sizes'>('access');
-  const [newUid, setNewUid] = useState('');
-  const [newEmail, setNewEmail] = useState('');
   const [busy, setBusy] = useState(false);
 
   // Delivery & Payments form
@@ -201,7 +196,7 @@ export function AdminSettingsView({ notify, setError }: AdminViewProps) {
             </div>
 
             <p className="text-xs text-zinc-400 border-t border-white/10 pt-4 leading-relaxed">
-              To enable or manage Email/Password accounts directly, visit your Firebase Console → Authentication → Sign-in method → Email/Password. Additional admin emails permitted to upload server media can be set in the <span className="font-mono text-zinc-200">ADMIN_EMAILS</span> environment secret.
+              Admin access is strictly enforced by Firebase Authentication, Firestore security rules, Storage security rules, and server API verification. All other Google accounts are automatically denied access.
             </p>
           </div>
 
@@ -210,7 +205,7 @@ export function AdminSettingsView({ notify, setError }: AdminViewProps) {
               <div>
                 <h2 className="text-sm font-semibold text-white">Sync Starter Catalog &amp; Designs to Cloud</h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  One-click initialization of all starter products, services, portfolio items, and the 7 design collections into Firestore.
+                  One-click initialization of all starter products, services, portfolio items, and design collections into Firestore.
                 </p>
               </div>
               <button
@@ -235,93 +230,41 @@ export function AdminSettingsView({ notify, setError }: AdminViewProps) {
             </div>
           )}
 
-          <div className={`${ADMIN_CARD_CLASS} p-6 space-y-5`}>
+          <div className={`${ADMIN_CARD_CLASS} p-6 space-y-4`}>
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-[0.18em] text-[#c9a24d]">
-                Authorized Admin Roles
+                Authorized Administrator Accounts (Equal Permissions)
               </h2>
               <p className="text-xs text-zinc-400 mt-1">
-                Primary owner email: <span className="text-white font-mono">{ADMIN_EMAIL}</span> (always authorized when verified).
+                Only these two verified Google accounts can sign in and edit website content, products, media, and settings.
               </p>
             </div>
 
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setBusy(true);
-                try {
-                  await addAdminUser(newUid, newEmail);
-                  setNewUid('');
-                  setNewEmail('');
-                  notify('Admin user added to Firestore RBAC list.');
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Could not add admin.');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
-            >
-              <div className="md:col-span-5">
-                <label className={ADMIN_LABEL_CLASS}>Firebase Auth UID</label>
-                <input
-                  required
-                  value={newUid}
-                  onChange={(e) => setNewUid(e.target.value)}
-                  placeholder="Paste user UID from Firebase Auth"
-                  className={ADMIN_INPUT_CLASS + ' font-mono text-xs'}
-                />
-              </div>
-              <div className="md:col-span-5">
-                <label className={ADMIN_LABEL_CLASS}>Verified Email</label>
-                <input
-                  type="email"
-                  required
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="manager@example.com"
-                  className={ADMIN_INPUT_CLASS}
-                />
-              </div>
-              <div className="md:col-span-2">
-                <button type="submit" disabled={busy} className={ADMIN_PRIMARY_BTN + ' w-full'}>
-                  <Plus className="w-4 h-4" />
-                  <span>Add</span>
-                </button>
-              </div>
-            </form>
-
-            <div className="divide-y divide-white/5 border border-white/10">
-              {admins.length === 0 ? (
-                <div className="p-4 text-xs text-zinc-500">
-                  No secondary admin accounts added yet.
-                </div>
-              ) : (
-                admins.map((a) => (
-                  <div key={a.uid} className="px-4 py-3 flex items-center justify-between gap-4 text-xs">
-                    <div className="min-w-0">
-                      <p className="text-white font-medium truncate">{a.email}</p>
-                      <p className="text-zinc-500 font-mono truncate">{a.uid}</p>
+            <div className="divide-y divide-white/10 border border-white/10">
+              {ALLOWED_ADMIN_EMAILS.map((adminEmail) => {
+                const isCurrent = user?.email?.toLowerCase() === adminEmail.toLowerCase();
+                return (
+                  <div key={adminEmail} className="px-4 py-3.5 flex items-center justify-between gap-4 text-xs">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ShieldCheck className="w-4 h-4 text-[#c9a24d] shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-white font-medium font-mono truncate">{adminEmail}</p>
+                        <p className="text-zinc-500">Full Administrator · Equal Permissions</p>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await removeAdminUser(a.uid);
-                          notify(`Removed ${a.email} from admin list.`);
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : 'Remove failed.');
-                        }
-                      }}
-                      className="text-zinc-500 hover:text-red-400"
-                      aria-label={`Remove ${a.email}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {isCurrent && (
+                      <span className="px-2 py-0.5 border border-emerald-700/60 bg-emerald-950/30 text-emerald-300 text-[10px] uppercase tracking-wider shrink-0">
+                        Signed In
+                      </span>
+                    )}
                   </div>
-                ))
-              )}
+                );
+              })}
             </div>
+
+            <p className="text-[11px] text-zinc-500 leading-relaxed">
+              To change which accounts are authorized, update the security policy in <span className="font-mono text-zinc-400">firestore.rules</span>, <span className="font-mono text-zinc-400">storage.rules</span>, and the backend server allowlist.
+            </p>
           </div>
         </>
       )}

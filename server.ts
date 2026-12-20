@@ -12,16 +12,10 @@ dotenv.config();
 const PORT = Number(process.env.PORT || 3000);
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
-const DEFAULT_OWNER_EMAIL = 'tenzinwang326@gmail.com';
-const ALLOWED_ADMIN_EMAILS = Array.from(
-  new Set([
-    DEFAULT_OWNER_EMAIL,
-    ...(process.env.ADMIN_EMAILS || '')
-      .split(',')
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean),
-  ])
-);
+const ALLOWED_ADMIN_EMAILS: readonly string[] = [
+  'wangsarten4@gmail.com',
+  'sonamzangmu43@gmail.com',
+];
 
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -100,7 +94,7 @@ async function verifyAdminRequest(req: express.Request): Promise<{ ok: boolean; 
       return {
         ok: false,
         status: 403,
-        message: `Admin privileges required (${decoded.email} is not in ALLOWED_ADMIN_EMAILS).`,
+        message: 'Access denied. Only authorized administrator accounts can perform this action.',
       };
     }
     return { ok: true, status: 200, message: 'Authorized' };

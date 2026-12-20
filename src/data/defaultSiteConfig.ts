@@ -4,9 +4,78 @@ import { SiteConfig } from '../types/store';
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   collectiveName: 'Three Doors Collective',
+  siteLogoUrl: '',
   promoBannerEnabled: false,
   promoBannerText: 'Free delivery inside Kathmandu Valley on orders above NPR 5,000',
+  announcement: {
+    enabled: false,
+    text: 'Free delivery inside Kathmandu Valley on orders above NPR 5,000',
+    linkUrl: '',
+    linkLabel: 'Learn More',
+    bgHex: '#111114',
+    textHex: '#f3ebd7',
+  },
+  decoration: {
+    heroBadgeText: 'Crafted in Kathmandu & Lalitpur',
+    dividerSymbol: '·',
+    decorativeWords: 'Heritage · Craft · Legend · Luxury',
+    showSakura: true,
+    borderStyle: 'gold',
+    footerTagline: 'Three Independent Houses. One Architectural Roof.',
+  },
+  biography: {
+    title: 'Our Collective Story',
+    founderName: 'Three Doors Creative House',
+    founderRole: 'Founders & Creative Directors',
+    foundedYear: '2024',
+    story:
+      'Born between the riding lanes of Jhamsikhel, the serene atelier courtyards of Durbar Marg, and the heritage streets of Patan, Three Doors Collective unites three independent creative visions under one roof.',
+    mission:
+      'To create expressive apparel, luminous skincare, and calm interior objects with uncompromised material honesty.',
+    vision:
+      'To build Nepal’s most distinctive multi-house destination where craft, mythology, beauty, and road culture meet.',
+    portraitUrl: '',
+  },
+  contact: {
+    phone: '+977 980-1001101',
+    whatsappNumber: '9779801001101',
+    email: 'hello@threedoorscollective.com',
+    address: 'Jhamsikhel, Lalitpur & Durbar Marg, Kathmandu, Nepal',
+    businessHours: 'Sun – Fri · 11:00 AM – 7:30 PM NPT',
+    mapNote: 'Nationwide delivery across Kathmandu Valley and 77 districts of Nepal.',
+  },
+  social: {
+    instagram: 'https://instagram.com',
+    facebook: 'https://facebook.com',
+    tiktok: '',
+    youtube: '',
+    pinterest: '',
+    email: 'hello@threedoorscollective.com',
+  },
+  buttonLabels: {
+    shopNow: 'Shop Now',
+    viewProduct: 'View Product',
+    addToCart: 'Add to Cart',
+    bookService: 'Book Service',
+    whatsappConcierge: 'WhatsApp Concierge',
+    exploreStory: 'Our Story',
+    enterStore: 'Enter Store',
+  },
+  theme: {
+    displayFont: 'Cormorant Garamond',
+    bodyFont: 'Plus Jakarta Sans',
+    bikerFont: 'Barlow Condensed',
+    primaryAccentHex: '#c9a24d',
+    surfaceBgHex: '#060608',
+    sectionBgHex: '#0d0b09',
+    textHex: '#f5efe6',
+    borderHex: '#2c251c',
+  },
   navLabels: {
+    home: 'Home',
+    shop: 'Shop',
+    account: 'Account',
+    cart: 'Cart',
     about: 'About Us',
     admin: 'Admin',
     designCollection: 'Design Collection',
@@ -109,9 +178,9 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   homepageSections: [
     { id: 'promo-banner', label: 'Announcement Promo Bar', visible: false, order: 0 },
     { id: 'doors', label: 'Three Doors Portal Landing', visible: true, order: 1 },
-    { id: 'hellbound-collection', label: 'Hell Bound Design Collection', visible: true, order: 2 },
+    { id: 'hellbound-collection', label: 'Hell Bound Collection', visible: true, order: 2 },
     { id: 'hellbound-manifesto', label: 'Hell Bound Rider Manifesto', visible: true, order: 3 },
-    { id: 'draken-collection', label: 'Draken Design Collection', visible: true, order: 4 },
+    { id: 'draken-collection', label: 'Draken Collection', visible: true, order: 4 },
     { id: 'draken-chronicles', label: 'Draken Mythology Chronicles', visible: true, order: 5 },
     { id: 'lookbook', label: 'Lookbook & Editorial Gallery', visible: true, order: 6 },
   ],
@@ -149,9 +218,42 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
 
 export function mergeSiteConfig(partial: Partial<SiteConfig> | null | undefined): SiteConfig {
   if (!partial) return DEFAULT_SITE_CONFIG;
+  const legacyBannerEnabled = Boolean(partial.promoBannerEnabled);
+  const legacyBannerText = typeof partial.promoBannerText === 'string' ? partial.promoBannerText : DEFAULT_SITE_CONFIG.promoBannerText;
   return {
     ...DEFAULT_SITE_CONFIG,
     ...partial,
+    siteLogoUrl: typeof partial.siteLogoUrl === 'string' ? partial.siteLogoUrl : DEFAULT_SITE_CONFIG.siteLogoUrl,
+    announcement: {
+      ...DEFAULT_SITE_CONFIG.announcement,
+      enabled: partial.announcement?.enabled ?? legacyBannerEnabled,
+      text: partial.announcement?.text ?? legacyBannerText,
+      ...(partial.announcement ?? {}),
+    },
+    decoration: {
+      ...DEFAULT_SITE_CONFIG.decoration,
+      ...(partial.decoration ?? {}),
+    },
+    biography: {
+      ...DEFAULT_SITE_CONFIG.biography,
+      ...(partial.biography ?? {}),
+    },
+    contact: {
+      ...DEFAULT_SITE_CONFIG.contact,
+      ...(partial.contact ?? {}),
+    },
+    social: {
+      ...DEFAULT_SITE_CONFIG.social,
+      ...(partial.social ?? {}),
+    },
+    buttonLabels: {
+      ...DEFAULT_SITE_CONFIG.buttonLabels,
+      ...(partial.buttonLabels ?? {}),
+    },
+    theme: {
+      ...DEFAULT_SITE_CONFIG.theme,
+      ...(partial.theme ?? {}),
+    },
     navLabels: {
       ...DEFAULT_SITE_CONFIG.navLabels,
       ...(partial.navLabels ?? {}),

@@ -141,17 +141,17 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
   const defaultLinks: { label: string; onClick: () => void; active?: boolean }[] = isMinimalClothingHeader
     ? [
         {
-          label: 'Home',
+          label: effectiveSiteConfig.navLabels.home || 'Home',
           onClick: () => navigate('landing'),
         },
         {
-          label: 'Shop',
+          label: effectiveSiteConfig.navLabels.shop || 'Shop',
           onClick: () =>
             scrollOrNavigate(mode, mode === 'hellbound' ? 'hb-collection' : 'dr-collection'),
           active: activePage === mode || activePage === 'product',
         },
         {
-          label: 'About',
+          label: effectiveSiteConfig.navLabels.about || 'About',
           onClick: () => navigate('about'),
         },
       ]
@@ -303,7 +303,7 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
             )}
             {isMinimalClothingHeader && (
               <span className="hidden md:inline text-[11px] uppercase tracking-[0.14em] whitespace-nowrap">
-                Account
+                {effectiveSiteConfig.navLabels.account || 'Account'}
               </span>
             )}
           </button>
@@ -317,7 +317,9 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             <span className="tabular-nums">
-              {isMinimalClothingHeader ? `Cart (${cartCount})` : `Bag (${cartCount})`}
+              {isMinimalClothingHeader
+                ? `${effectiveSiteConfig.navLabels.cart || 'Cart'} (${cartCount})`
+                : `Bag (${cartCount})`}
             </span>
           </button>
 

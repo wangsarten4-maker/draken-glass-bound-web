@@ -28,10 +28,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'tenzinwang326@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email in [
+          'wangsarten4@gmail.com',
+          'sonamzangmu43@gmail.com'
+        ];
     }
 
     function isValidUrlList(arr, maxLen) {
@@ -250,7 +252,8 @@ service cloud.firestore {
     function isValidAdminUser(data) {
       return data.keys().hasAll(['email', 'role', 'createdAt'])
         && data.keys().hasOnly(['email', 'role', 'createdAt'])
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.email is string
+        && data.email in ['wangsarten4@gmail.com', 'sonamzangmu43@gmail.com']
         && data.role is string && data.role == 'admin'
         && data.createdAt is timestamp;
     }
@@ -263,17 +266,27 @@ service cloud.firestore {
           'seo', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'collectiveName', 'promoBannerEnabled', 'promoBannerText',
+          'collectiveName', 'siteLogoUrl', 'promoBannerEnabled', 'promoBannerText',
+          'announcement', 'decoration', 'biography', 'contact', 'social',
+          'buttonLabels', 'theme',
           'navLabels', 'about', 'footerNote', 'contactEmail',
           'brands', 'homepageSections', 'featuredCollectionIds',
           'seo', 'delivery', 'sizeCharts', 'updatedAt'
         ])
         && data.collectiveName is string && data.collectiveName.size() >= 1 && data.collectiveName.size() <= 120
+        && (!('siteLogoUrl' in data) || (data.siteLogoUrl is string && data.siteLogoUrl.size() <= 500))
         && data.promoBannerEnabled is bool
         && data.promoBannerText is string && data.promoBannerText.size() <= 240
-        && data.navLabels is map && data.navLabels.keys().size() <= 12
+        && (!('announcement' in data) || (data.announcement is map && data.announcement.keys().size() <= 10))
+        && (!('decoration' in data) || (data.decoration is map && data.decoration.keys().size() <= 10))
+        && (!('biography' in data) || (data.biography is map && data.biography.keys().size() <= 12))
+        && (!('contact' in data) || (data.contact is map && data.contact.keys().size() <= 10))
+        && (!('social' in data) || (data.social is map && data.social.keys().size() <= 10))
+        && (!('buttonLabels' in data) || (data.buttonLabels is map && data.buttonLabels.keys().size() <= 14))
+        && (!('theme' in data) || (data.theme is map && data.theme.keys().size() <= 12))
+        && data.navLabels is map && data.navLabels.keys().size() <= 16
         && data.about is map && data.about.keys().size() <= 8
-        && data.footerNote is string && data.footerNote.size() <= 240
+        && data.footerNote is string && data.footerNote.size() <= 320
         && data.contactEmail is string && data.contactEmail.size() <= 200
         && data.brands is map && data.brands.keys().hasOnly(['hellbound', 'glasskin', 'draken'])
         && data.homepageSections is list && data.homepageSections.size() <= 20
@@ -282,6 +295,35 @@ service cloud.firestore {
         && (!('delivery' in data) || (data.delivery is map && data.delivery.keys().size() <= 12))
         && (!('sizeCharts' in data) || (data.sizeCharts is map && data.sizeCharts.keys().size() <= 12))
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteRevision(data) {
+      return data.keys().hasAll([
+          'label', 'actorEmail', 'actorUid', 'config', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'label', 'actorEmail', 'actorUid', 'config', 'createdAt'
+        ])
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 200
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && data.config is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'actorEmail', 'actorUid', 'action', 'section', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorEmail', 'actorUid', 'action', 'section', 'summary', 'createdAt'
+        ])
+        && data.actorEmail is string && data.actorEmail == request.auth.token.email
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.section is string && data.section.size() >= 1 && data.section.size() <= 80
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.createdAt is timestamp;
     }
 
     function isValidDesignCollection(data) {
@@ -738,12 +780,37 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isAdmin()
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'collectiveName', 'promoBannerEnabled', 'promoBannerText',
+          'collectiveName', 'siteLogoUrl', 'promoBannerEnabled', 'promoBannerText',
+          'announcement', 'decoration', 'biography', 'contact', 'social',
+          'buttonLabels', 'theme',
           'navLabels', 'about', 'footerNote', 'contactEmail',
           'brands', 'homepageSections', 'featuredCollectionIds',
           'seo', 'delivery', 'sizeCharts', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isValidId(docId) && docId in ['draft'] && isAdmin();
+    }
+
+    match /siteRevisions/{revisionId} {
+      allow get: if isSignedIn() && isValidId(revisionId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(revisionId)
+        && isAdmin()
+        && isValidSiteRevision(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(revisionId) && isAdmin();
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isAdmin()
+        && isValidActivityLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     match /collections/{collectionId} {

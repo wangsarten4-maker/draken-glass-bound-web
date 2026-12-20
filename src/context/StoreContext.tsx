@@ -24,12 +24,20 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
-  ADMIN_EMAIL,
+  deleteObject,
+  getDownloadURL,
+  ref as storageRef,
+  uploadBytesResumable,
+} from 'firebase/storage';
+import {
+  ALLOWED_ADMIN_EMAILS,
   OperationType,
   auth,
   db,
   googleProvider,
   handleFirestoreError,
+  isAuthorizedAdminEmail,
+  storage,
 } from '../firebase';
 import { DEFAULT_SITE_CONFIG, mergeSiteConfig } from '../data/defaultSiteConfig';
 import { DESIGN_COLLECTIONS } from '../data/designCollections';
@@ -38,6 +46,7 @@ import { STARTER_PORTFOLIO, STARTER_PRODUCTS, STARTER_SERVICES } from '../data/s
 import { getDefaultStudioScene } from '../data/studioEnvironments';
 import {
   ActivePage,
+  ActivityLogEntry,
   AdminUserRecord,
   BookingEnquiry,
   BookingStatus,
@@ -60,6 +69,7 @@ import {
   Product,
   ProductReview,
   SiteConfig,
+  SiteRevision,
 } from '../types/store';
 import {
   UnifiedDesignCollection,
@@ -99,9 +109,19 @@ interface StoreContextValue {
   hasDraftChanges: boolean;
   previewDraftMode: boolean;
   setPreviewDraftMode: (enabled: boolean) => void;
-  saveDraftConfig: (config: SiteConfig) => Promise<void>;
-  publishDraftConfig: (configOverride?: SiteConfig) => Promise<void>;
+  previewOverrideConfig: SiteConfig | null;
+  setPreviewOverrideConfig: (cfg: SiteConfig | null) => void;
+  saveDraftConfig: (config: SiteConfig, sectionLabel?: string) => Promise<void>;
+  publishDraftConfig: (configOverride?: SiteConfig, revisionLabel?: string) => Promise<void>;
   discardDraftConfig: () => Promise<void>;
+  // Revisions & Activity Log
+  siteRevisions: SiteRevision[];
+  activityLogs: ActivityLogEntry[];
+  loadSiteRevisions: () => Promise<void>;
+  loadActivityLogs: () => Promise<void>;
+  logAdminActivity: (action: string, section: string, summary: string) => Promise<void>;
+  restoreSiteRevision: (revision: SiteRevision) => Promise<void>;
+  deleteSiteRevision: (revisionId: string) => Promise<void>;
   // Collections
   cloudCollections: DesignCollectionRecord[];
   designCollections: UnifiedDesignCollection[];
@@ -456,9 +476,80 @@ function serializeSiteConfigPayload(config: SiteConfig) {
 
   return {
     collectiveName: cleanStr(config.collectiveName, 120) || 'Three Doors Collective',
-    promoBannerEnabled: Boolean(config.promoBannerEnabled),
-    promoBannerText: cleanStr(config.promoBannerText, 240),
+    siteLogoUrl: cleanStr(config.siteLogoUrl, 500),
+    promoBannerEnabled: Boolean(config.announcement?.enabled ?? config.promoBannerEnabled),
+    promoBannerText: cleanStr(config.announcement?.text ?? config.promoBannerText, 240),
+    announcement: {
+      enabled: Boolean(config.announcement?.enabled ?? config.promoBannerEnabled),
+      text: cleanStr(config.announcement?.text ?? config.promoBannerText, 240),
+      linkUrl: cleanStr(config.announcement?.linkUrl, 300),
+      linkLabel: cleanStr(config.announcement?.linkLabel, 40),
+      bgHex: cleanStr(config.announcement?.bgHex, 20) || '#111114',
+      textHex: cleanStr(config.announcement?.textHex, 20) || '#f3ebd7',
+    },
+    decoration: {
+      heroBadgeText: cleanStr(config.decoration?.heroBadgeText, 120),
+      dividerSymbol: cleanStr(config.decoration?.dividerSymbol, 12) || '·',
+      decorativeWords: cleanStr(config.decoration?.decorativeWords, 180),
+      showSakura: config.decoration?.showSakura !== false,
+      borderStyle:
+        config.decoration?.borderStyle === 'subtle' ||
+        config.decoration?.borderStyle === 'none' ||
+        config.decoration?.borderStyle === 'gold'
+          ? config.decoration.borderStyle
+          : 'gold',
+      footerTagline: cleanStr(config.decoration?.footerTagline, 180),
+    },
+    biography: {
+      title: cleanStr(config.biography?.title, 120),
+      founderName: cleanStr(config.biography?.founderName, 120),
+      founderRole: cleanStr(config.biography?.founderRole, 120),
+      foundedYear: cleanStr(config.biography?.foundedYear, 16),
+      story: cleanStr(config.biography?.story, 2500),
+      mission: cleanStr(config.biography?.mission, 1200),
+      vision: cleanStr(config.biography?.vision, 1200),
+      portraitUrl: cleanStr(config.biography?.portraitUrl, 500),
+    },
+    contact: {
+      phone: cleanStr(config.contact?.phone, 60),
+      whatsappNumber: cleanStr(config.contact?.whatsappNumber, 30).replace(/[^0-9]/g, ''),
+      email: cleanStr(config.contact?.email, 160),
+      address: cleanStr(config.contact?.address, 260),
+      businessHours: cleanStr(config.contact?.businessHours, 160),
+      mapNote: cleanStr(config.contact?.mapNote, 260),
+    },
+    social: {
+      instagram: cleanStr(config.social?.instagram, 300),
+      facebook: cleanStr(config.social?.facebook, 300),
+      tiktok: cleanStr(config.social?.tiktok, 300),
+      youtube: cleanStr(config.social?.youtube, 300),
+      pinterest: cleanStr(config.social?.pinterest, 300),
+      email: cleanStr(config.social?.email, 160),
+    },
+    buttonLabels: {
+      shopNow: cleanStr(config.buttonLabels?.shopNow, 50) || 'Shop Now',
+      viewProduct: cleanStr(config.buttonLabels?.viewProduct, 50) || 'View Product',
+      addToCart: cleanStr(config.buttonLabels?.addToCart, 50) || 'Add to Cart',
+      bookService: cleanStr(config.buttonLabels?.bookService, 50) || 'Book Service',
+      whatsappConcierge: cleanStr(config.buttonLabels?.whatsappConcierge, 60) || 'WhatsApp Concierge',
+      exploreStory: cleanStr(config.buttonLabels?.exploreStory, 50) || 'Our Story',
+      enterStore: cleanStr(config.buttonLabels?.enterStore, 50) || 'Enter Store',
+    },
+    theme: {
+      displayFont: cleanStr(config.theme?.displayFont, 60) || 'Cormorant Garamond',
+      bodyFont: cleanStr(config.theme?.bodyFont, 60) || 'Plus Jakarta Sans',
+      bikerFont: cleanStr(config.theme?.bikerFont, 60) || 'Barlow Condensed',
+      primaryAccentHex: cleanStr(config.theme?.primaryAccentHex, 20) || '#c9a24d',
+      surfaceBgHex: cleanStr(config.theme?.surfaceBgHex, 20) || '#060608',
+      sectionBgHex: cleanStr(config.theme?.sectionBgHex, 20) || '#0d0b09',
+      textHex: cleanStr(config.theme?.textHex, 20) || '#f5efe6',
+      borderHex: cleanStr(config.theme?.borderHex, 20) || '#2c251c',
+    },
     navLabels: {
+      home: cleanStr(config.navLabels.home, 40) || 'Home',
+      shop: cleanStr(config.navLabels.shop, 40) || 'Shop',
+      account: cleanStr(config.navLabels.account, 40) || 'Account',
+      cart: cleanStr(config.navLabels.cart, 40) || 'Cart',
       about: cleanStr(config.navLabels.about, 40) || 'About Us',
       admin: cleanStr(config.navLabels.admin, 40) || 'Admin',
       designCollection: cleanStr(config.navLabels.designCollection, 40) || 'Design Collection',
@@ -470,8 +561,8 @@ function serializeSiteConfigPayload(config: SiteConfig) {
       headline: cleanStr(config.about.headline, 200),
       body: cleanStr(config.about.body, 2000),
     },
-    footerNote: cleanStr(config.footerNote, 240),
-    contactEmail: cleanStr(config.contactEmail, 200),
+    footerNote: cleanStr(config.footerNote, 320),
+    contactEmail: cleanStr(config.contactEmail || config.contact?.email, 200),
     brands: {
       hellbound: cleanBrand(config.brands.hellbound),
       glasskin: cleanBrand(config.brands.glasskin),
@@ -482,6 +573,8 @@ function serializeSiteConfigPayload(config: SiteConfig) {
       label: cleanStr(s.label, 80),
       visible: Boolean(s.visible),
       order: Number.isFinite(s.order) ? s.order : idx,
+      ...(s.backgroundHex ? { backgroundHex: cleanStr(s.backgroundHex, 20) } : {}),
+      ...(s.borderHex ? { borderHex: cleanStr(s.borderHex, 20) } : {}),
     })),
     featuredCollectionIds: config.featuredCollectionIds
       .filter((id) => typeof id === 'string' && id.trim().length > 0)
@@ -498,6 +591,20 @@ function serializeSiteConfigPayload(config: SiteConfig) {
       glasskinTitle: cleanStr(config.seo.glasskinTitle, 160),
       glasskinDescription: cleanStr(config.seo.glasskinDescription, 320),
     },
+    delivery: {
+      valleyChargeNpr: Number.isFinite(config.delivery?.valleyChargeNpr) ? Math.max(0, config.delivery.valleyChargeNpr) : 100,
+      outsideChargeNpr: Number.isFinite(config.delivery?.outsideChargeNpr) ? Math.max(0, config.delivery.outsideChargeNpr) : 200,
+      freeAboveNpr: Number.isFinite(config.delivery?.freeAboveNpr) ? Math.max(0, config.delivery.freeAboveNpr) : 5000,
+      valleyEstimate: cleanStr(config.delivery?.valleyEstimate, 160),
+      outsideEstimate: cleanStr(config.delivery?.outsideEstimate, 160),
+      locations: cleanStr(config.delivery?.locations, 240),
+      codAvailable: config.delivery?.codAvailable !== false,
+      onlinePayments: Array.isArray(config.delivery?.onlinePayments)
+        ? config.delivery.onlinePayments.map((p) => cleanStr(p, 40)).filter(Boolean).slice(0, 10)
+        : ['eSewa', 'Khalti', 'Bank Transfer'],
+      returnsPolicy: cleanStr(config.delivery?.returnsPolicy, 800),
+    },
+    ...(config.sizeCharts && typeof config.sizeCharts === 'object' ? { sizeCharts: config.sizeCharts } : {}),
   };
 }
 
@@ -517,6 +624,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [liveSiteConfig, setLiveSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
   const [draftSiteConfig, setDraftSiteConfig] = useState<SiteConfig | null>(null);
   const [previewDraftMode, setPreviewDraftMode] = useState(false);
+  const [previewOverrideConfig, setPreviewOverrideConfig] = useState<SiteConfig | null>(null);
+  const [siteRevisions, setSiteRevisions] = useState<SiteRevision[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([]);
 
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [discounts, setDiscounts] = useState<DiscountCoupon[]>([]);
@@ -651,13 +761,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const isAdmin = useMemo(() => {
     if (!user || !user.emailVerified) return false;
-    if (user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) return true;
-    return isAdminDoc;
-  }, [user, isAdminDoc]);
+    return isAuthorizedAdminEmail(user.email);
+  }, [user]);
 
   const effectiveSiteConfig = useMemo(
-    () => (isAdmin && previewDraftMode && draftSiteConfig ? draftSiteConfig : liveSiteConfig),
-    [isAdmin, previewDraftMode, draftSiteConfig, liveSiteConfig]
+    () =>
+      isAdmin && previewOverrideConfig
+        ? previewOverrideConfig
+        : isAdmin && previewDraftMode && draftSiteConfig
+          ? draftSiteConfig
+          : liveSiteConfig,
+    [isAdmin, previewOverrideConfig, previewDraftMode, draftSiteConfig, liveSiteConfig]
   );
 
   const hasDraftChanges = useMemo(() => Boolean(draftSiteConfig), [draftSiteConfig]);
@@ -692,16 +806,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
-      if (nextUser && nextUser.emailVerified) {
-        try {
-          const adminSnap = await getDoc(doc(db, 'admins', nextUser.uid));
-          setIsAdminDoc(adminSnap.exists());
-        } catch {
-          setIsAdminDoc(false);
-        }
+      if (nextUser && nextUser.emailVerified && isAuthorizedAdminEmail(nextUser.email)) {
+        setIsAdminDoc(true);
       } else {
         setIsAdminDoc(false);
         setPreviewDraftMode(false);
+        setPreviewOverrideConfig(null);
       }
       setAuthReady(true);
     });
@@ -936,6 +1046,75 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authReady, isAdmin]);
 
+  const loadSiteRevisions = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setSiteRevisions([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'siteRevisions'), limit(30)));
+      const list = snap.docs
+        .map((d) => {
+          const raw = d.data() as Omit<SiteRevision, 'id'>;
+          return {
+            ...raw,
+            id: d.id,
+            config: mergeSiteConfig(raw.config),
+          };
+        })
+        .sort((a, b) => {
+          const tA = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const tB = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return tB - tA;
+        });
+      setSiteRevisions(list);
+    } catch (err) {
+      console.warn('Could not load revisions:', err);
+    }
+  }, [authReady, isAdmin]);
+
+  const loadActivityLogs = useCallback(async () => {
+    if (!authReady || !isAdmin) {
+      setActivityLogs([]);
+      return;
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'activityLogs'), limit(80)));
+      const list = snap.docs
+        .map((d) => ({ ...(d.data() as Omit<ActivityLogEntry, 'id'>), id: d.id }))
+        .sort((a, b) => {
+          const tA = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const tB = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return tB - tA;
+        });
+      setActivityLogs(list);
+    } catch (err) {
+      console.warn('Could not load activity logs:', err);
+    }
+  }, [authReady, isAdmin]);
+
+  const logAdminActivity = useCallback(
+    async (action: string, section: string, summary: string) => {
+      const currentUser = auth.currentUser;
+      if (!currentUser || !currentUser.email || !isAuthorizedAdminEmail(currentUser.email)) return;
+      try {
+        const logId = makeSafeId('log');
+        await setDoc(doc(db, 'activityLogs', logId), {
+          actorEmail: currentUser.email.toLowerCase(),
+          actorUid: currentUser.uid,
+          action: action.trim().slice(0, 60) || 'update',
+          section: section.trim().slice(0, 80) || 'system',
+          summary: summary.trim().slice(0, 300) || 'Updated website configuration',
+          createdAt: serverTimestamp(),
+        });
+        await loadActivityLogs();
+      } catch (err) {
+        console.warn('Could not record activity log:', err);
+      }
+    },
+    [loadActivityLogs]
+  );
+
   const refreshAdminData = useCallback(async () => {
     if (!authReady || !isAdmin) return;
     await Promise.all([
@@ -946,6 +1125,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       loadAdmins(),
       loadDraftConfig(),
       loadMockupProjects(),
+      loadSiteRevisions(),
+      loadActivityLogs(),
     ]);
   }, [
     authReady,
@@ -957,6 +1138,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     loadAdmins,
     loadDraftConfig,
     loadMockupProjects,
+    loadSiteRevisions,
+    loadActivityLogs,
   ]);
 
   useEffect(() => {
@@ -1044,20 +1227,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const addAdminUser = useCallback(
     async (uid: string, email: string) => {
+      const normalized = email.trim().toLowerCase();
+      if (!(ALLOWED_ADMIN_EMAILS as readonly string[]).includes(normalized)) {
+        throw new Error(
+          `Only the two authorized administrator emails (${ALLOWED_ADMIN_EMAILS.join(', ')}) are permitted.`
+        );
+      }
       const safeUid = uid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
       if (!safeUid) throw new Error('Valid Firebase Auth UID is required.');
       try {
         await setDoc(doc(db, 'admins', safeUid), {
-          email: email.trim().toLowerCase(),
+          email: normalized,
           role: 'admin',
           createdAt: serverTimestamp(),
         });
         await loadAdmins();
+        await logAdminActivity('admin_add', 'settings', `Registered admin UID for ${normalized}`);
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `admins/${safeUid}`);
       }
     },
-    [loadAdmins]
+    [loadAdmins, logAdminActivity]
   );
 
   const removeAdminUser = useCallback(
@@ -1066,29 +1256,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         await deleteDoc(doc(db, 'admins', safeUid));
         await loadAdmins();
+        await logAdminActivity('admin_remove', 'settings', `Removed admin record ${safeUid}`);
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `admins/${safeUid}`);
       }
     },
-    [loadAdmins]
+    [loadAdmins, logAdminActivity]
   );
 
-  // --- Draft / Preview / Publish CMS ---
-  const saveDraftConfig = useCallback(async (config: SiteConfig) => {
-    try {
-      const payload = serializeSiteConfigPayload(config);
-      await setDoc(doc(db, 'siteConfig', 'draft'), {
-        ...payload,
-        updatedAt: serverTimestamp(),
-      });
-      setDraftSiteConfig(mergeSiteConfig(payload));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'siteConfig/draft');
-    }
-  }, []);
+  // --- Draft / Preview / Publish CMS + Revisions ---
+  const saveDraftConfig = useCallback(
+    async (config: SiteConfig, sectionLabel = 'Website CMS') => {
+      try {
+        const payload = serializeSiteConfigPayload(config);
+        await setDoc(doc(db, 'siteConfig', 'draft'), {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        setDraftSiteConfig(mergeSiteConfig(payload));
+        await logAdminActivity('save_draft', sectionLabel, `Saved draft changes in ${sectionLabel}`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'siteConfig/draft');
+      }
+    },
+    [logAdminActivity]
+  );
 
   const publishDraftConfig = useCallback(
-    async (configOverride?: SiteConfig) => {
+    async (configOverride?: SiteConfig, revisionLabel?: string) => {
       const target = configOverride ?? draftSiteConfig ?? liveSiteConfig;
       try {
         const payload = serializeSiteConfigPayload(target);
@@ -1100,15 +1295,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (draftSiteConfig) {
           batch.delete(doc(db, 'siteConfig', 'draft'));
         }
+        const currentUser = auth.currentUser;
+        if (currentUser?.email) {
+          const revId = makeSafeId('rev');
+          batch.set(doc(db, 'siteRevisions', revId), {
+            label: (revisionLabel || `Published ${new Date().toLocaleString()}`).slice(0, 160),
+            actorEmail: currentUser.email.toLowerCase(),
+            actorUid: currentUser.uid,
+            config: payload,
+            createdAt: serverTimestamp(),
+          });
+        }
         await batch.commit();
         setLiveSiteConfig(mergeSiteConfig(payload));
         setDraftSiteConfig(null);
         setPreviewDraftMode(false);
+        await Promise.all([
+          loadSiteRevisions(),
+          logAdminActivity(
+            'publish',
+            revisionLabel || 'Website CMS',
+            `Published website updates live (${revisionLabel || 'Full Site'})`
+          ),
+        ]);
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'siteConfig/live');
       }
     },
-    [draftSiteConfig, liveSiteConfig]
+    [draftSiteConfig, liveSiteConfig, loadSiteRevisions, logAdminActivity]
   );
 
   const discardDraftConfig = useCallback(async () => {
@@ -1118,10 +1332,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       setDraftSiteConfig(null);
       setPreviewDraftMode(false);
+      await logAdminActivity('discard_draft', 'Website CMS', 'Discarded unpublished draft changes');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, 'siteConfig/draft');
     }
-  }, [draftSiteConfig]);
+  }, [draftSiteConfig, logAdminActivity]);
+
+  const restoreSiteRevision = useCallback(
+    async (revision: SiteRevision) => {
+      try {
+        const payload = serializeSiteConfigPayload(revision.config);
+        await setDoc(doc(db, 'siteConfig', 'draft'), {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        setDraftSiteConfig(mergeSiteConfig(payload));
+        await logAdminActivity(
+          'restore_revision',
+          'revisions',
+          `Restored version "${revision.label}" into Draft for preview & publish`
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'siteConfig/draft');
+      }
+    },
+    [logAdminActivity]
+  );
+
+  const deleteSiteRevision = useCallback(
+    async (revisionId: string) => {
+      try {
+        await deleteDoc(doc(db, 'siteRevisions', revisionId));
+        await loadSiteRevisions();
+        await logAdminActivity('delete_revision', 'revisions', `Deleted saved revision ${revisionId}`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `siteRevisions/${revisionId}`);
+      }
+    },
+    [loadSiteRevisions, logAdminActivity]
+  );
 
   // --- Design Collections CRUD ---
   const seedStarterCollectionsToCloud = useCallback(async () => {
@@ -1817,6 +2066,58 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const uploadToFirebaseStorage = useCallback(async (file: File): Promise<UploadedFileResult> => {
+    const extRaw = file.name.split('.').pop()?.toLowerCase() || '';
+    const ext = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(extRaw)
+      ? extRaw === 'jpeg'
+        ? 'jpg'
+        : extRaw
+      : file.type === 'image/png'
+        ? 'png'
+        : file.type === 'image/webp'
+          ? 'webp'
+          : 'jpg';
+    const uniqueName = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${ext}`;
+    const objectRef = storageRef(storage, `uploads/${uniqueName}`);
+    const contentType = file.type && file.type.startsWith('image/') ? file.type : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+
+    const url = await new Promise<string>((resolve, reject) => {
+      const task = uploadBytesResumable(objectRef, file, { contentType });
+      const timeoutId = window.setTimeout(() => {
+        try {
+          task.cancel();
+        } catch {
+          // ignore
+        }
+        reject(new Error('Storage upload timed out.'));
+      }, 25000);
+      task.on(
+        'state_changed',
+        undefined,
+        (err) => {
+          window.clearTimeout(timeoutId);
+          reject(err);
+        },
+        async () => {
+          window.clearTimeout(timeoutId);
+          try {
+            const downloadUrl = await getDownloadURL(task.snapshot.ref);
+            resolve(downloadUrl);
+          } catch (err) {
+            reject(err);
+          }
+        }
+      );
+    });
+
+    return {
+      filename: `uploads/${uniqueName}`,
+      url,
+      mimeType: contentType,
+      sizeBytes: file.size,
+    };
+  }, []);
+
   const uploadMediaAsset = useCallback(
     async (
       file: File,
@@ -1827,7 +2128,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         altText?: string;
       }
     ): Promise<MediaAsset> => {
-      const uploaded = await uploadToBackend(file);
+      let uploaded: UploadedFileResult;
+      try {
+        // Attempt Firebase Storage first for permanent cross-device URLs.
+        uploaded = await uploadToFirebaseStorage(file);
+      } catch (storageErr) {
+        console.warn('Firebase Storage unavailable, falling back to server upload:', storageErr);
+        // Preserve existing working server-side upload path seamlessly.
+        uploaded = await uploadToBackend(file);
+      }
+
       const id = makeSafeId('med');
       const label = (meta?.label || file.name.replace(/\.[^.]+$/, '') || 'Uploaded Photo')
         .trim()
@@ -1853,11 +2163,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.CREATE, `media/${id}`);
       }
 
-      // Refresh the library list without failing an already-completed server upload.
+      // Refresh the library list & log activity without failing an already-completed upload.
       try {
-        await loadMediaAssets();
+        await Promise.all([
+          loadMediaAssets(),
+          logAdminActivity('upload_media', 'media', `Uploaded ${category} image "${label}"`),
+        ]);
       } catch {
-        // Non-fatal: the file and its Firestore media record are already saved.
+        // Non-fatal: file and metadata are already persisted.
       }
 
       return {
@@ -1872,7 +2185,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         altText,
       };
     },
-    [uploadToBackend, loadMediaAssets]
+    [uploadToFirebaseStorage, uploadToBackend, loadMediaAssets, logAdminActivity]
   );
 
   const uploadImageFile = useCallback(
@@ -1908,8 +2221,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (asset: MediaAsset) => {
       const currentUser = auth.currentUser;
       if (!currentUser) throw new Error('Admin sign-in required.');
-      const idToken = await currentUser.getIdToken();
-      if (asset.filename) {
+
+      if (asset.url.includes('firebasestorage.googleapis.com') || asset.filename.startsWith('uploads/')) {
+        try {
+          await deleteObject(storageRef(storage, asset.filename));
+        } catch (err) {
+          console.warn('Could not delete object from Firebase Storage:', err);
+        }
+      } else if (asset.filename) {
+        const idToken = await currentUser.getIdToken();
         const res = await fetch(`/api/media/${encodeURIComponent(asset.filename)}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${idToken}` },
@@ -1921,12 +2241,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         await deleteDoc(doc(db, 'media', asset.id));
-        await loadMediaAssets();
+        await Promise.all([
+          loadMediaAssets(),
+          logAdminActivity('delete_media', 'media', `Deleted media asset "${asset.label}"`),
+        ]);
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `media/${asset.id}`);
       }
     },
-    [loadMediaAssets]
+    [loadMediaAssets, logAdminActivity]
   );
 
   const uploadDesignAsset = useCallback(
@@ -2465,9 +2788,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     hasDraftChanges,
     previewDraftMode,
     setPreviewDraftMode,
+    previewOverrideConfig,
+    setPreviewOverrideConfig,
     saveDraftConfig,
     publishDraftConfig,
     discardDraftConfig,
+    siteRevisions,
+    activityLogs,
+    loadSiteRevisions,
+    loadActivityLogs,
+    logAdminActivity,
+    restoreSiteRevision,
+    deleteSiteRevision,
     cloudCollections,
     designCollections,
     allDesignCollections,

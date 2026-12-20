@@ -32,10 +32,33 @@ function StoreRouter() {
     navigate,
   } = useStore();
 
+  useEffect(() => {
+    const root = document.documentElement;
+    const theme = effectiveSiteConfig.theme;
+    if (theme?.displayFont) {
+      root.style.setProperty('--font-luxury', `'${theme.displayFont}', Georgia, serif`);
+    }
+    if (theme?.bodyFont) {
+      root.style.setProperty('--font-sans', `'${theme.bodyFont}', system-ui, -apple-system, sans-serif`);
+    }
+    if (theme?.bikerFont) {
+      root.style.setProperty('--font-biker', `'${theme.bikerFont}', system-ui, sans-serif`);
+    }
+  }, [effectiveSiteConfig.theme]);
+
+  const announcement = effectiveSiteConfig.announcement;
   const showPromo =
     activePage !== 'admin' &&
-    effectiveSiteConfig.promoBannerEnabled &&
-    Boolean(effectiveSiteConfig.promoBannerText.trim());
+    Boolean(announcement?.enabled ?? effectiveSiteConfig.promoBannerEnabled) &&
+    Boolean((announcement?.text ?? effectiveSiteConfig.promoBannerText).trim());
+  const safeAnnouncementLink =
+    announcement?.linkUrl &&
+    (announcement.linkUrl.startsWith('#') ||
+      announcement.linkUrl.startsWith('/') ||
+      announcement.linkUrl.startsWith('https://') ||
+      announcement.linkUrl.startsWith('http://'))
+      ? announcement.linkUrl
+      : '';
 
   return (
     <>
@@ -71,8 +94,25 @@ function StoreRouter() {
       )}
 
       {showPromo && (
-        <div className="bg-[#111114] border-b border-white/10 text-[#f3ebd7] px-4 py-1.5 text-center text-[11px] uppercase tracking-[0.18em]">
-          {effectiveSiteConfig.promoBannerText}
+        <div
+          className="border-b border-white/10 px-4 py-1.5 text-center text-[11px] uppercase tracking-[0.18em]"
+          style={{
+            backgroundColor: announcement?.bgHex || '#111114',
+            color: announcement?.textHex || '#f3ebd7',
+          }}
+        >
+          <span>{announcement?.text || effectiveSiteConfig.promoBannerText}</span>
+          {safeAnnouncementLink && announcement?.linkLabel && (
+            <a
+              href={safeAnnouncementLink}
+              className="ml-3 underline underline-offset-4 hover:opacity-80"
+              {...(safeAnnouncementLink.startsWith('http')
+                ? { target: '_blank', rel: 'noopener noreferrer' }
+                : {})}
+            >
+              {announcement.linkLabel}
+            </a>
+          )}
         </div>
       )}
 

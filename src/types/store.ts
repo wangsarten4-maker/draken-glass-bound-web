@@ -200,6 +200,76 @@ export interface HomepageSectionConfig {
   label: string;
   visible: boolean;
   order: number;
+  backgroundHex?: string;
+  borderHex?: string;
+}
+
+export interface AnnouncementConfig {
+  enabled: boolean;
+  text: string;
+  linkUrl: string;
+  linkLabel: string;
+  bgHex: string;
+  textHex: string;
+}
+
+export interface DecorationConfig {
+  heroBadgeText: string;
+  dividerSymbol: string;
+  decorativeWords: string;
+  showSakura: boolean;
+  borderStyle: 'subtle' | 'gold' | 'none';
+  footerTagline: string;
+}
+
+export interface BiographyConfig {
+  title: string;
+  founderName: string;
+  founderRole: string;
+  foundedYear: string;
+  story: string;
+  mission: string;
+  vision: string;
+  portraitUrl: string;
+}
+
+export interface ContactConfig {
+  phone: string;
+  whatsappNumber: string;
+  email: string;
+  address: string;
+  businessHours: string;
+  mapNote: string;
+}
+
+export interface SocialConfig {
+  instagram: string;
+  facebook: string;
+  tiktok: string;
+  youtube: string;
+  pinterest: string;
+  email: string;
+}
+
+export interface ButtonLabelsConfig {
+  shopNow: string;
+  viewProduct: string;
+  addToCart: string;
+  bookService: string;
+  whatsappConcierge: string;
+  exploreStory: string;
+  enterStore: string;
+}
+
+export interface ThemeConfig {
+  displayFont: string;
+  bodyFont: string;
+  bikerFont: string;
+  primaryAccentHex: string;
+  surfaceBgHex: string;
+  sectionBgHex: string;
+  textHex: string;
+  borderHex: string;
 }
 
 export interface SeoSettings {
@@ -238,9 +308,21 @@ export interface SizeMeasurementRowData {
 
 export interface SiteConfig {
   collectiveName: string;
+  siteLogoUrl?: string;
   promoBannerEnabled: boolean;
   promoBannerText: string;
+  announcement: AnnouncementConfig;
+  decoration: DecorationConfig;
+  biography: BiographyConfig;
+  contact: ContactConfig;
+  social: SocialConfig;
+  buttonLabels: ButtonLabelsConfig;
+  theme: ThemeConfig;
   navLabels: {
+    home?: string;
+    shop?: string;
+    account?: string;
+    cart?: string;
     about: string;
     admin: string;
     designCollection: string;
@@ -261,6 +343,25 @@ export interface SiteConfig {
   delivery: DeliveryConfig;
   sizeCharts?: Record<string, SizeMeasurementRowData[]>;
   updatedAt?: unknown;
+}
+
+export interface SiteRevision {
+  id: string;
+  label: string;
+  actorEmail: string;
+  actorUid: string;
+  config: SiteConfig;
+  createdAt?: unknown;
+}
+
+export interface ActivityLogEntry {
+  id: string;
+  actorEmail: string;
+  actorUid: string;
+  action: string;
+  section: string;
+  summary: string;
+  createdAt?: unknown;
 }
 
 export interface DesignCollectionRecord {

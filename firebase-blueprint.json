@@ -416,6 +416,33 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["postId", "authorName", "authorUid", "authorPhotoUrl", "body", "isAdminReply", "createdAt"]
+    },
+    "SiteRevision": {
+      "title": "SiteRevision",
+      "description": "Immutable snapshot of published website configuration for restoring previous versions.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "config": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "actorEmail", "actorUid", "config", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only audit trail recording administrator edits and publishes.",
+      "type": "object",
+      "properties": {
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorEmail", "actorUid", "action", "section", "summary", "createdAt"]
     }
   },
   "firestore": {
@@ -494,6 +521,14 @@
     "/communityPosts/{postId}/replies/{replyId}": {
       "schema": { "$ref": "#/entities/CommunityReply" },
       "description": "Publicly readable replies under a community post; public create (non-admin badge enforced), admin delete."
+    },
+    "/siteRevisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/SiteRevision" },
+      "description": "Admin-only immutable snapshots of published siteConfig used for restoring previous content."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Admin-only append-only audit trail recording administrator changes."
     }
   }
 }

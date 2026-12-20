@@ -82,7 +82,7 @@ export function HellBoundStore() {
             className="inline-flex items-center gap-2 self-start sm:self-end text-xs uppercase tracking-[0.16em] text-[#d4b078] hover:text-[#f0d39a] transition-colors whitespace-nowrap shrink-0 pb-0.5 border-b border-[#b89258]/40"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span>WhatsApp Concierge</span>
+            <span>{effectiveSiteConfig.buttonLabels.whatsappConcierge || 'WhatsApp Concierge'}</span>
           </a>
         </div>
       </section>

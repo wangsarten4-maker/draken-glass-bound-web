@@ -84,7 +84,7 @@ export function DrakenStore() {
           className="absolute inset-0 w-full h-full object-cover object-center opacity-30"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#0d0508]/95 via-[#14070b]/82 to-[#090608]/68" />
-        <SakuraPetals />
+        {effectiveSiteConfig.decoration.showSakura !== false && <SakuraPetals />}
 
         <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
@@ -104,7 +104,7 @@ export function DrakenStore() {
             onClick={() => document.getElementById('dr-chronicles')?.scrollIntoView({ behavior: 'smooth' })}
             className="self-start sm:self-end text-xs uppercase tracking-[0.16em] text-[#c9a24d] hover:text-[#f0d39a] transition-colors whitespace-nowrap shrink-0 pb-0.5 border-b border-[#c9a24d]/40"
           >
-            Our Story
+            {effectiveSiteConfig.buttonLabels.exploreStory || 'Our Story'}
           </button>
         </div>
       </section>

@@ -257,10 +257,13 @@ export function AdminLoginPage() {
           {/* Signed in but unverified or non-admin */}
           {user && !isAdmin ? (
             <div className="space-y-4">
-              <div className="p-4 border border-white/10 bg-[#07070a] text-xs space-y-1.5">
-                <p className="text-zinc-400 uppercase tracking-wider text-[10px]">Current Account</p>
+              <div className="p-4 border border-red-900/60 bg-red-950/30 text-xs space-y-1.5">
+                <p className="text-red-300 uppercase tracking-wider text-[10px] font-semibold">Access Denied</p>
                 <p className="text-white font-medium">{user.email}</p>
-                <p className="text-zinc-500">
+                <p className="text-zinc-300 leading-relaxed">
+                  Only the two authorized administrator Google accounts have permission to access this dashboard.
+                </p>
+                <p className="text-zinc-500 pt-1">
                   Email verified:{' '}
                   <span className={user.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>
                     {user.emailVerified ? 'Yes' : 'No (verification required)'}

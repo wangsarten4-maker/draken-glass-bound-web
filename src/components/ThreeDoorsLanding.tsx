@@ -207,17 +207,23 @@ export function ThreeDoorsLanding() {
               <div className={`absolute inset-0 ${style.scrim}`} />
 
               {/* Subtle drifting sakura petals on Draken door */}
-              {brandId === 'draken' && <SakuraPetals />}
+              {brandId === 'draken' && effectiveSiteConfig.decoration.showSakura !== false && <SakuraPetals />}
 
               {/* Subtle Architectural Inner Door Frame */}
-              <div
-                className={`pointer-events-none absolute inset-3 sm:inset-5 border border-white/15 transition-colors duration-500 ${style.hoverBorder}`}
-              />
+              {effectiveSiteConfig.decoration.borderStyle !== 'none' && (
+                <div
+                  className={`pointer-events-none absolute inset-3 sm:inset-5 border transition-colors duration-500 ${
+                    effectiveSiteConfig.decoration.borderStyle === 'gold'
+                      ? 'border-[#c9a24d]/25 ' + style.hoverBorder
+                      : 'border-white/15 ' + style.hoverBorder
+                  }`}
+                />
+              )}
 
               {/* Centered Door Content */}
               <div className="relative z-10 px-6 sm:px-8 text-center flex flex-col items-center justify-center gap-2 sm:gap-3.5 max-w-md mx-auto">
                 <span className={`text-[10px] sm:text-xs uppercase tracking-[0.26em] ${style.kickerColor}`}>
-                  0{index + 1} · {profile.kicker || style.kicker}
+                  0{index + 1} {effectiveSiteConfig.decoration.dividerSymbol || '·'} {profile.kicker || style.kicker}
                 </span>
 
                 <h2 className={style.titleClass}>{profile.name}</h2>
