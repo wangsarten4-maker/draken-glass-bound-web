@@ -36,6 +36,10 @@ function mapFirebaseAuthError(err: unknown): string {
       return 'This password reset link or code is invalid or expired. Request a new reset email.';
     case 'auth/popup-closed-by-user':
       return 'Sign-in popup was closed before completing.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `The domain "${host}" is not authorized for Google sign-in yet. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, then try again.`;
+    }
     default:
       return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
   }

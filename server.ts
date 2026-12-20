@@ -12,10 +12,16 @@ dotenv.config();
 const PORT = Number(process.env.PORT || 3000);
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
-const ALLOWED_ADMIN_EMAILS = (process.env.ADMIN_EMAILS || 'tenzinwang326@gmail.com')
-  .split(',')
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean);
+const DEFAULT_OWNER_EMAIL = 'tenzinwang326@gmail.com';
+const ALLOWED_ADMIN_EMAILS = Array.from(
+  new Set([
+    DEFAULT_OWNER_EMAIL,
+    ...(process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  ])
+);
 
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -88,14 +94,23 @@ async function verifyAdminRequest(req: express.Request): Promise<{ ok: boolean; 
   try {
     const decoded = await getAuth(adminApp).verifyIdToken(token);
     if (!decoded.email_verified || !decoded.email) {
-      return { ok: false, status: 403, message: 'Verified email required.' };
+      return { ok: false, status: 403, message: 'Verified email required to upload photos.' };
     }
     if (!ALLOWED_ADMIN_EMAILS.includes(decoded.email.toLowerCase())) {
-      return { ok: false, status: 403, message: 'Admin privileges required.' };
+      return {
+        ok: false,
+        status: 403,
+        message: `Admin privileges required (${decoded.email} is not in ALLOWED_ADMIN_EMAILS).`,
+      };
     }
     return { ok: true, status: 200, message: 'Authorized' };
-  } catch {
-    return { ok: false, status: 401, message: 'Invalid or expired authorization token.' };
+  } catch (err: unknown) {
+    const errObj = err as { code?: string; message?: string };
+    console.error('[upload-auth] Token verification failed:', errObj?.code || errObj?.message || 'unknown');
+    if (errObj?.code === 'auth/id-token-expired') {
+      return { ok: false, status: 401, message: 'Your session expired. Please try again or sign in again.' };
+    }
+    return { ok: false, status: 401, message: 'Invalid or expired authorization token. Please sign in again.' };
   }
 }
 
@@ -213,7 +228,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/upload', express.json({ limit: '6mb' }), async (req, res) => {
+  app.post('/api/upload', express.json({ limit: '8mb' }), async (req, res) => {
     const authCheck = await verifyAdminRequest(req);
     if (!authCheck.ok) {
       res.status(authCheck.status).json({ error: authCheck.message });
@@ -226,13 +241,14 @@ async function startServer() {
       return;
     }
 
-    const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.dataUrl);
+    const cleanedDataUrl = body.dataUrl.trim();
+    const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(cleanedDataUrl);
     if (!match) {
       res.status(400).json({ error: 'Only JPEG, PNG, and WebP images are supported.' });
       return;
     }
 
-    const buffer = Buffer.from(match[2], 'base64');
+    const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
     if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
       res.status(400).json({ error: 'Image size must be under 4 MB.' });
       return;
@@ -251,7 +267,16 @@ async function startServer() {
       return;
     }
 
-    await fs.promises.writeFile(targetPath, buffer);
+    try {
+      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+      await fs.promises.writeFile(targetPath, buffer);
+    } catch (err: unknown) {
+      const errObj = err as { code?: string; message?: string };
+      console.error('[upload] Failed writing image to disk:', errObj?.code || errObj?.message || 'unknown');
+      res.status(500).json({ error: 'Server could not save uploaded image file. Please retry.' });
+      return;
+    }
+
     res.status(201).json({
       filename,
       url: `/api/uploads/${filename}`,
@@ -398,8 +423,28 @@ async function startServer() {
     const ext = path.extname(rawName);
     const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
     res.setHeader('Content-Type', mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(targetPath);
+  });
+
+  // Ensure API body-parser errors (e.g. 413 Payload Too Large) return JSON instead of HTML.
+  app.use('/api', (err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const errObj = err as { type?: string; status?: number; statusCode?: number; message?: string };
+    if (!errObj) {
+      next();
+      return;
+    }
+    if (errObj.type === 'entity.too.large' || errObj.status === 413 || errObj.statusCode === 413) {
+      res.status(413).json({ error: 'Image payload is too large. Please upload a photo under 4 MB.' });
+      return;
+    }
+    if (errObj.type === 'entity.parse.failed' || errObj.status === 400 || errObj.statusCode === 400) {
+      res.status(400).json({ error: 'Invalid JSON request payload.' });
+      return;
+    }
+    console.error('[api-error]', errObj.message || err);
+    res.status(500).json({ error: 'Unexpected server error while processing request.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {

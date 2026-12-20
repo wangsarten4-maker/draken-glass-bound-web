@@ -47,15 +47,23 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
   const handleSelectFile = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const f = files[0];
+    setError(null);
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    const lower = f.name.toLowerCase();
+    if (!allowed.includes((f.type || '').toLowerCase()) && !/\.(jpe?g|png|webp)$/.test(lower)) {
+      setError('Only JPEG, PNG, and WebP images are supported.');
+      return;
+    }
     setPendingFile(f);
     setUploadLabel(f.name.replace(/\.[^.]+$/, ''));
     const reader = new FileReader();
+    reader.onerror = () => setError('Could not read the selected image file.');
     reader.onload = () => setPendingPreview(String(reader.result));
     reader.readAsDataURL(f);
   };
 
   const handleUploadSave = async () => {
-    if (!pendingFile) return;
+    if (!pendingFile || uploading) return;
     setUploading(true);
     setError(null);
     try {
@@ -158,7 +166,11 @@ export function AdminMediaView({ notify, setError }: AdminViewProps) {
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) => handleSelectFile(e.target.files)}
+                  disabled={uploading}
+                  onChange={(e) => {
+                    handleSelectFile(e.target.files);
+                    e.target.value = '';
+                  }}
                   className="hidden"
                 />
               </label>

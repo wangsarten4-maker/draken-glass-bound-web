@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Box,
   Check,
   ChevronDown,
   Heart,
@@ -22,12 +23,31 @@ import {
 } from '../data/brandConfig';
 import { GARMENT_COLORS } from '../data/mockupConfig';
 import { useStore } from '../context/StoreContext';
-import { DEFAULT_APPAREL_SIZES } from '../utils/designAdapter';
+import { GarmentSilhouette } from '../types/store';
+import { DEFAULT_APPAREL_SIZES, EXACT_CLOTHING_COLORS } from '../utils/designAdapter';
 import { resolveAssetUrl } from '../utils/assetUrl';
 import { BrandHeader } from './BrandHeader';
+import { Garment3DStage } from './Garment3DStage';
 import { ProductArtwork } from './ProductArtwork';
 import { ProductReviewsSection } from './pdp/ProductReviewsSection';
 import { SizeGuideModal } from './SizeGuideModal';
+
+const STRICT_CLOTHING_SWATCHES: Record<(typeof EXACT_CLOTHING_COLORS)[number], string> = {
+  Black: '#121215',
+  White: '#f0ece4',
+  Grey: '#6b7280',
+};
+
+function inferSilhouette(name: string, category: string): GarmentSilhouette {
+  const combined = `${name} ${category}`.toLowerCase();
+  if (combined.includes('hoodie') || combined.includes('crewneck') || combined.includes('sweatshirt')) {
+    return 'hoodie';
+  }
+  if (combined.includes('long sleeve') || combined.includes('noragi') || combined.includes('jacket') || combined.includes('shell')) {
+    return 'longsleeve';
+  }
+  return 'tshirt';
+}
 
 function resolveColorSwatch(colorName: string): string {
   const match = GARMENT_COLORS.find(
@@ -65,6 +85,7 @@ export function ProductDetailPage() {
   const product = products.find((p) => p.id === selectedProductId) ?? null;
 
   const isApparelBrand = product ? product.brand === 'hellbound' || product.brand === 'draken' : false;
+  const isClothingItem = Boolean(product && isApparelBrand && product.category !== 'Accessories');
 
   // Enforce strict L, XL, XXL ONLY for clothing — and never display XS, S, M anywhere
   const visibleSizes = useMemo(() => {
@@ -72,14 +93,67 @@ export function ProductDetailPage() {
     const cleaned = product.sizes.filter(
       (s) => !EXCLUDED_SMALL_SIZES.has(s.trim().toUpperCase())
     );
-    if (isApparelBrand && product.category !== 'Accessories') {
+    if (isClothingItem) {
       const onlyLPlus = DEFAULT_APPAREL_SIZES.filter((sz) =>
         cleaned.some((c) => c.trim().toUpperCase() === sz)
       );
       return onlyLPlus.length > 0 ? onlyLPlus : [...DEFAULT_APPAREL_SIZES];
     }
     return cleaned.length > 0 ? cleaned : ['Standard'];
-  }, [product, isApparelBrand]);
+  }, [product, isClothingItem]);
+
+  // Enforce strict Black, White, Grey ONLY for Hell Bound & Draken clothing
+  const visibleColors = useMemo(() => {
+    if (!product) return [];
+    if (isClothingItem) return [...EXACT_CLOTHING_COLORS];
+    return product.colors;
+  }, [product, isClothingItem]);
+
+  const clothingSilhouette = useMemo<GarmentSilhouette>(() => {
+    if (!product) return 'tshirt';
+    return inferSilhouette(product.name, product.category);
+  }, [product]);
+
+  const gallerySlides = useMemo(() => {
+    if (!product) return [];
+    if (!isClothingItem) {
+      return product.images.map((url, idx) => ({
+        id: `photo-${idx}`,
+        label: `View ${idx + 1}`,
+        kind: 'photo' as const,
+        imageUrl: url,
+      }));
+    }
+    const uploaded = product.images
+      .filter((u) => Boolean(u && u.trim()))
+      .map((url, idx) => ({
+        id: `photo-${idx}`,
+        label: product.images.length > 1 ? `Photo ${idx + 1}` : 'Product Photo',
+        kind: 'photo' as const,
+        imageUrl: url,
+      }));
+    return [
+      ...uploaded,
+      {
+        id: 'front-view',
+        label: 'Front View',
+        kind: 'mockup-front' as const,
+        imageUrl: './assets/hoodie_clean_front.png',
+      },
+      {
+        id: 'back-view',
+        label: 'Back View',
+        kind: 'mockup-back' as const,
+        imageUrl: './assets/hoodie_clean_back.png',
+      },
+      {
+        id: '360-view',
+        label: '360° View',
+        kind: '3d' as const,
+        imageUrl: '',
+      },
+    ];
+  }, [product, isClothingItem]);
 
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [selectedSize, setSelectedSize] = useState('');
@@ -93,13 +167,13 @@ export function ProductDetailPage() {
     if (product) {
       setActiveImageIdx(0);
       setSelectedSize(visibleSizes[0] || 'Standard');
-      setSelectedColor(product.colors[0] || 'Natural');
+      setSelectedColor(visibleColors[0] || 'Natural');
       setQuantity(1);
       setAddedNotice(false);
       setSizeGuideOpen(false);
       setOpenAccordionId('');
     }
-  }, [product?.id, visibleSizes]);
+  }, [product?.id, visibleSizes, visibleColors]);
 
   if (!product) {
     return (
@@ -193,7 +267,12 @@ export function ProductDetailPage() {
     .filter((p) => p.id !== product.id && p.brand === product.brand)
     .slice(0, 4);
 
-  const activePhoto = product.images[activeImageIdx] || '';
+  const activePhoto = product.images[activeImageIdx] || product.images[0] || '';
+  const activeSlide = gallerySlides[activeImageIdx] || gallerySlides[0];
+  const selectedColorHex =
+    selectedColor === 'Black' || selectedColor === 'White' || selectedColor === 'Grey'
+      ? STRICT_CLOTHING_SWATCHES[selectedColor]
+      : resolveColorSwatch(selectedColor);
 
   const deliverySummaryText = [
     `Delivery across Nepal (${delivery.locations}).`,
@@ -330,47 +409,97 @@ export function ProductDetailPage() {
           {/* 2. Large Product Gallery + Vertical Left Thumbnails on Desktop */}
           <div className="lg:col-span-7 lg:sticky lg:top-24">
             <div className="flex flex-col-reverse md:flex-row gap-3.5 sm:gap-4 items-start">
-              {product.images.length > 1 && (
-                <div className="w-full md:w-[88px] shrink-0 grid grid-cols-4 md:flex md:flex-col gap-2.5">
-                  {product.images.map((imgUrl, idx) => (
+              {gallerySlides.length > 1 && (
+                <div className="w-full md:w-[96px] shrink-0 grid grid-cols-4 md:flex md:flex-col gap-2.5">
+                  {gallerySlides.map((slide, idx) => (
                     <button
-                      key={idx}
+                      key={slide.id}
                       type="button"
                       onClick={() => setActiveImageIdx(idx)}
-                      className={`aspect-square overflow-hidden border transition-opacity ${
+                      className={`group flex flex-col items-center gap-1 border p-1 transition-all ${
                         idx === activeImageIdx
                           ? isLight
                             ? 'border-[#b89b5e] opacity-100'
                             : isDraken
-                              ? 'border-[#c9a24d] opacity-100'
-                              : 'border-[#b89258] opacity-100'
-                          : 'border-current/15 opacity-55 hover:opacity-90'
+                              ? 'border-[#c9a24d] opacity-100 bg-[#140b0e]'
+                              : 'border-[#b89258] opacity-100 bg-[#14110e]'
+                          : 'border-current/15 opacity-60 hover:opacity-95'
                       }`}
                     >
-                      <img
-                        src={resolveAssetUrl(imgUrl)}
-                        alt={`${product.name} view ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                      <div className="w-full aspect-square overflow-hidden bg-[#0c0a09] flex items-center justify-center">
+                        {slide.kind === '3d' ? (
+                          <div className="flex flex-col items-center justify-center gap-1 text-[10px] uppercase tracking-wider opacity-85">
+                            <Box className={`w-5 h-5 ${accentText}`} />
+                            <span>360°</span>
+                          </div>
+                        ) : (
+                          <img
+                            src={resolveAssetUrl(slide.imageUrl)}
+                            alt={`${product.name} ${slide.label}`}
+                            referrerPolicy="no-referrer"
+                            className={`w-full h-full ${
+                              slide.kind === 'photo' ? 'object-cover' : 'object-contain p-1.5'
+                            }`}
+                          />
+                        )}
+                      </div>
+                      {isClothingItem && (
+                        <span className="text-[10px] uppercase tracking-[0.12em] leading-tight truncate w-full text-center">
+                          {slide.label}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
               )}
 
               <div
-                className={`flex-1 w-full aspect-[4/4.2] max-h-[600px] overflow-hidden border ${
+                className={`flex-1 w-full aspect-[4/4.2] max-h-[600px] overflow-hidden border relative ${
                   isLight ? 'bg-[#f1ebe0] border-[#dfd3bc]' : 'bg-[#0c0a09] border-white/10'
                 }`}
               >
-                <ProductArtwork
-                  brand={product.brand}
-                  imageUrl={activePhoto}
-                  svgVariant={product.svgVariant}
-                  alt={product.name}
-                  className="w-full h-full"
-                  hoverZoom={false}
-                />
+                {isClothingItem && activeSlide?.kind === '3d' ? (
+                  <Garment3DStage
+                    brand={product.brand as 'hellbound' | 'draken'}
+                    designName={product.name}
+                    silhouette={clothingSilhouette}
+                    silhouetteLabel={product.category}
+                    colorName={selectedColor || 'Black'}
+                    colorHex={selectedColorHex}
+                    frontArtworkUrl={resolveAssetUrl(product.images[0] || '')}
+                    backArtworkUrl={resolveAssetUrl(product.images[1] || product.images[0] || '')}
+                    sleeveArtworkUrl=""
+                  />
+                ) : isClothingItem && (activeSlide?.kind === 'mockup-front' || activeSlide?.kind === 'mockup-back') ? (
+                  <div className="w-full h-full relative flex items-center justify-center p-8 bg-[#0b0909]">
+                    <img
+                      src={resolveAssetUrl(activeSlide.imageUrl)}
+                      alt={`${product.name} ${activeSlide.label}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain transition-all duration-200"
+                      style={{
+                        filter:
+                          selectedColor === 'White'
+                            ? 'brightness(1.22) contrast(0.95)'
+                            : selectedColor === 'Grey'
+                              ? 'brightness(0.72) saturate(0.1)'
+                              : 'brightness(0.24) contrast(1.15)',
+                      }}
+                    />
+                    <span className="absolute bottom-4 left-4 text-[11px] uppercase tracking-[0.18em] bg-black/75 px-3 py-1 text-[#f3ebd7]">
+                      {activeSlide.label} · {selectedColor || 'Black'}
+                    </span>
+                  </div>
+                ) : (
+                  <ProductArtwork
+                    brand={product.brand}
+                    imageUrl={activeSlide?.imageUrl || activePhoto}
+                    svgVariant={product.svgVariant}
+                    alt={product.name}
+                    className="w-full h-full"
+                    hoverZoom={false}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -474,8 +603,8 @@ export function ProductDetailPage() {
               </ul>
             </div>
 
-            {/* Color Swatches */}
-            {product.colors.length > 0 && (
+            {/* Color Swatches (Strictly Black, White, Grey for Hell Bound & Draken clothing) */}
+            {visibleColors.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="uppercase tracking-[0.18em] font-medium opacity-90">
@@ -484,10 +613,13 @@ export function ProductDetailPage() {
                   <span className="opacity-70">{selectedColor}</span>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                  {product.colors.map((color) => {
+                  {visibleColors.map((color) => {
                     const selected = selectedColor === color;
                     const unavailable = isColorUnavailable(color);
-                    const swatchHex = resolveColorSwatch(color);
+                    const swatchHex =
+                      color === 'Black' || color === 'White' || color === 'Grey'
+                        ? STRICT_CLOTHING_SWATCHES[color]
+                        : resolveColorSwatch(color);
                     return (
                       <button
                         key={color}
@@ -501,7 +633,7 @@ export function ProductDetailPage() {
                               ? 'ring-2 ring-offset-2 ring-offset-[#faf8f4] ring-[#1f241f]'
                               : isDraken
                                 ? 'ring-2 ring-offset-2 ring-offset-[#090807] ring-[#c9a24d]'
-                                : 'ring-2 ring-offset-2 ring-offset-[#09090b] ring-red-600'
+                                : 'ring-2 ring-offset-2 ring-offset-[#09090b] ring-[#b89258]'
                             : 'ring-1 ring-current/25 hover:scale-105'
                         } ${unavailable ? 'opacity-35' : ''}`}
                         style={{ backgroundColor: swatchHex }}

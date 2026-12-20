@@ -25,7 +25,17 @@ export function AccountDrawer() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in right now.');
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setError(
+          `The domain "${host}" is not authorized for Google sign-in yet. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, then try again.`
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setError('Sign-in popup was closed before completing.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Unable to sign in right now.');
+      }
     } finally {
       setBusy(false);
     }

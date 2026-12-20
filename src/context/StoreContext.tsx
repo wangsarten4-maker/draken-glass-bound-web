@@ -205,6 +205,10 @@ interface StoreContextValue {
   refreshAdminData: () => Promise<void>;
   seedStarterCatalogToCloud: () => Promise<void>;
   saveProduct: (product: Omit<Product, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
+  updateProductImages: (
+    product: Omit<Product, 'createdAt' | 'updatedAt'>,
+    images: string[]
+  ) => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   saveService: (service: Omit<MakeupService, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
   deleteService: (serviceId: string) => Promise<void>;
@@ -295,38 +299,122 @@ function setMetaTag(selector: string, attribute: 'name' | 'property', key: strin
   el.setAttribute('content', content);
 }
 
+const ALLOWED_UPLOAD_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const MAX_RAW_UPLOAD_BYTES = 15 * 1024 * 1024;
+const TARGET_ENCODED_BYTES = 3.2 * 1024 * 1024;
+
+function resolveUploadImageMime(file: File): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  const rawType = (file.type || '').toLowerCase();
+  if (ALLOWED_UPLOAD_MIME_TYPES.has(rawType)) {
+    return rawType === 'image/png' ? 'image/png' : rawType === 'image/webp' ? 'image/webp' : 'image/jpeg';
+  }
+  const lowerName = (file.name || '').toLowerCase();
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  return null;
+}
+
+function estimateBase64Bytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return 0;
+  const b64Len = dataUrl.length - commaIdx - 1;
+  return Math.floor((b64Len * 3) / 4);
+}
+
 async function compressImageToDataUrl(file: File): Promise<string> {
+  const targetMime = resolveUploadImageMime(file);
+  if (!targetMime) {
+    throw new Error('Only JPEG, PNG, and WebP image files are supported.');
+  }
+  if (file.size <= 0) {
+    throw new Error('Selected image file is empty.');
+  }
+  if (file.size > MAX_RAW_UPLOAD_BYTES) {
+    throw new Error('Selected image is too large (max 15 MB original size).');
+  }
+
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err: Error | null, result?: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timerId);
+      if (err) reject(err);
+      else resolve(result || '');
+    };
+
+    const timerId = window.setTimeout(() => {
+      finish(new Error('Image processing timed out. Please try a smaller JPG, PNG, or WebP photo.'));
+    }, 15000);
+
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read selected file.'));
+    reader.onerror = () => finish(new Error('Could not read the selected image file.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onerror = () =>
+        finish(new Error('Could not decode this image. Please choose a valid JPG, PNG, or WebP photo.'));
       img.onload = () => {
-        const maxDim = 1400;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          if (width >= height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
+        try {
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            finish(new Error('Canvas context unavailable for image compression.'));
+            return;
           }
+
+          const maxDimSteps = [1400, 1100, 860];
+          const qualitySteps = [0.86, 0.76, 0.64];
+
+          for (const maxDim of maxDimSteps) {
+            let width = img.naturalWidth || img.width;
+            let height = img.naturalHeight || img.height;
+            if (!width || !height) {
+              finish(new Error('Image dimensions could not be determined.'));
+              return;
+            }
+            if (width > maxDim || height > maxDim) {
+              if (width >= height) {
+                height = Math.max(1, Math.round((height * maxDim) / width));
+                width = maxDim;
+              } else {
+                width = Math.max(1, Math.round((width * maxDim) / height));
+                height = maxDim;
+              }
+            }
+            canvas.width = width;
+            canvas.height = height;
+            ctx.clearRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+
+            // Try original format first; browsers ignore quality for PNG so fallback to WebP/JPEG if oversized.
+            const firstPass = canvas.toDataURL(targetMime, 0.86);
+            if (
+              /^data:image\/(jpeg|jpg|png|webp);base64,/.test(firstPass) &&
+              estimateBase64Bytes(firstPass) <= TARGET_ENCODED_BYTES
+            ) {
+              finish(null, firstPass);
+              return;
+            }
+
+            for (const mimeCandidate of ['image/webp', 'image/jpeg'] as const) {
+              for (const q of qualitySteps) {
+                const candidate = canvas.toDataURL(mimeCandidate, q);
+                if (
+                  /^data:image\/(jpeg|jpg|png|webp);base64,/.test(candidate) &&
+                  estimateBase64Bytes(candidate) <= TARGET_ENCODED_BYTES
+                ) {
+                  finish(null, candidate);
+                  return;
+                }
+              }
+            }
+          }
+
+          finish(new Error('Image is still larger than 4 MB after compression. Please use a smaller photo.'));
+        } catch {
+          finish(new Error('Failed to process image before upload.'));
         }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context unavailable.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const mime =
-          file.type === 'image/png' ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
-        const dataUrl = canvas.toDataURL(mime, 0.86);
-        resolve(dataUrl);
       };
       img.src = String(reader.result);
     };
@@ -1662,20 +1750,64 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) {
       throw new Error('Please sign in as Admin before uploading photos.');
     }
-    const idToken = await currentUser.getIdToken();
+
     const dataUrl = await compressImageToDataUrl(file);
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify({ dataUrl }),
-    });
-    const json = (await res.json()) as Partial<UploadedFileResult> & { error?: string };
-    if (!res.ok || !json.url) {
-      throw new Error(json.error || 'Image upload failed.');
+
+    const postOnce = async (forceRefreshToken: boolean) => {
+      const idToken = await currentUser.getIdToken(forceRefreshToken);
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+      try {
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ dataUrl }),
+          signal: controller.signal,
+        });
+        const rawText = await res.text();
+        let json: Partial<UploadedFileResult> & { error?: string } = {};
+        if (rawText) {
+          try {
+            json = JSON.parse(rawText) as Partial<UploadedFileResult> & { error?: string };
+          } catch {
+            if (!res.ok) {
+              if (res.status === 404) {
+                throw new Error(
+                  'Upload server endpoint (/api/upload) was not found. Make sure you are using the running app preview rather than a static host.'
+                );
+              }
+              if (res.status === 413) {
+                throw new Error('Image payload is too large for the server. Please upload a photo under 4 MB.');
+              }
+              throw new Error(`Upload server returned an unexpected response (HTTP ${res.status}).`);
+            }
+            throw new Error('Upload server returned an invalid response.');
+          }
+        }
+        return { res, json };
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          throw new Error('Upload timed out after 30 seconds. Please check your connection and retry.');
+        }
+        throw err;
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    };
+
+    let { res, json } = await postOnce(false);
+    if (res.status === 401) {
+      // Retry once with a force-refreshed Firebase ID token in case the cached token just expired.
+      ({ res, json } = await postOnce(true));
     }
+
+    if (!res.ok || !json.url) {
+      throw new Error(json.error || `Image upload failed (HTTP ${res.status}).`);
+    }
+
     const fallbackName = json.url.split('/').pop() || 'upload.jpg';
     return {
       filename: json.filename || fallbackName,
@@ -1717,9 +1849,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        await loadMediaAssets();
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `media/${id}`);
+      }
+
+      // Refresh the library list without failing an already-completed server upload.
+      try {
+        await loadMediaAssets();
+      } catch {
+        // Non-fatal: the file and its Firestore media record are already saved.
       }
 
       return {
@@ -1879,7 +2017,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             product.discountedPriceNpr > 0 && product.discountedPriceNpr < product.priceNpr
               ? Math.round(Number(product.discountedPriceNpr))
               : 0,
-          images: product.images.filter((u) => typeof u === 'string' && u.trim().length > 0).slice(0, 10),
+          images: product.images
+            .filter((u) => typeof u === 'string' && u.trim().length > 0 && u.trim().length <= 500)
+            .map((u) => u.trim())
+            .slice(0, 10),
           sizes: product.sizes.filter((s) => typeof s === 'string' && s.trim().length > 0).slice(0, 12),
           colors: product.colors.filter((c) => typeof c === 'string' && c.trim().length > 0).slice(0, 12),
           available: Boolean(product.available),
@@ -1887,15 +2028,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           story: product.story.trim().slice(0, 1500),
           svgVariant: (product.svgVariant || `${product.brand}-custom`).slice(0, 60),
         };
-        const existingCloud = cloudProducts.find((c) => c.id === id);
-        if (isNew || !existingCloud) {
-          await setDoc(doc(db, 'products', id), {
+        const productRef = doc(db, 'products', id);
+        const existingSnap = isNew ? null : await getDoc(productRef);
+        if (isNew || !existingSnap?.exists()) {
+          await setDoc(productRef, {
             ...sanitizedPayload,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         } else {
-          await updateDoc(doc(db, 'products', id), {
+          await updateDoc(productRef, {
             ...sanitizedPayload,
             updatedAt: serverTimestamp(),
           });
@@ -1905,7 +2047,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, pathStr);
       }
     },
-    [cloudProducts, refreshCatalog]
+    [refreshCatalog]
+  );
+
+  const updateProductImages = useCallback(
+    async (product: Omit<Product, 'createdAt' | 'updatedAt'>, images: string[]) => {
+      const id = product.id.replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!id) return;
+      const sanitizedImages = images
+        .filter((u) => typeof u === 'string' && u.trim().length > 0 && u.trim().length <= 500)
+        .map((u) => u.trim())
+        .slice(0, 10);
+      const pathStr = `products/${id}`;
+      const productRef = doc(db, 'products', id);
+      try {
+        const snap = await getDoc(productRef);
+        if (!snap.exists()) {
+          await saveProduct({ ...product, id, images: sanitizedImages }, false);
+          return;
+        }
+        await updateDoc(productRef, {
+          images: sanitizedImages,
+          updatedAt: serverTimestamp(),
+        });
+        await refreshCatalog();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, pathStr);
+      }
+    },
+    [saveProduct, refreshCatalog]
   );
 
   const deleteProduct = useCallback(
@@ -2348,6 +2518,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     refreshAdminData,
     seedStarterCatalogToCloud,
     saveProduct,
+    updateProductImages,
     deleteProduct,
     saveService,
     deleteService,

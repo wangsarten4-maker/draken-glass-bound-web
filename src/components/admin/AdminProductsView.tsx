@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
-import { Edit3, ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Check, Edit3, ImagePlus, Loader2, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { BRAND_PROFILES, formatNpr, getEffectivePrice } from '../../data/brandConfig';
 import { useStore } from '../../context/StoreContext';
 import { BrandId, MakeupService, PortfolioItem, Product } from '../../types/store';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import { ProductArtwork } from '../ProductArtwork';
 import {
   ADMIN_CARD_CLASS,
@@ -63,6 +64,7 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
     services,
     portfolio,
     saveProduct,
+    updateProductImages,
     deleteProduct,
     saveService,
     deleteService,
@@ -76,7 +78,14 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+  const [removingPhotoIdx, setRemovingPhotoIdx] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const uploadingRef = useRef(false);
+  const uploadedFingerprintsRef = useRef<Map<string, string>>(new Map());
 
   const [editingProduct, setEditingProduct] = useState<Omit<Product, 'createdAt' | 'updatedAt'> | null>(null);
   const [isNewProduct, setIsNewProduct] = useState(true);
@@ -100,12 +109,21 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
     );
   }, [products, brandFilter, search]);
 
+  const resetProductModalUploadState = () => {
+    setUploadProgress(null);
+    setUploadError(null);
+    setUploadSuccess(null);
+    setRemovingPhotoIdx(null);
+    uploadedFingerprintsRef.current.clear();
+  };
+
   const handleOpenNewProduct = () => {
     const draft = EMPTY_PRODUCT(brandFilter);
     setEditingProduct(draft);
     setSizesInput(draft.sizes.join(', '));
     setColorsInput(draft.colors.join(', '));
     setImageUrlInput('');
+    resetProductModalUploadState();
     setIsNewProduct(true);
   };
 
@@ -115,38 +133,165 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
     setSizesInput(p.sizes.join(', '));
     setColorsInput(p.colors.join(', '));
     setImageUrlInput('');
+    resetProductModalUploadState();
     setIsNewProduct(false);
   };
 
+  const handleCloseProductModal = () => {
+    resetProductModalUploadState();
+    setEditingProduct(null);
+  };
+
   const handleUploadProductFiles = async (files: FileList | null) => {
-    if (!files || !editingProduct) return;
-    setUploadingPhoto(true);
-    setError(null);
-    try {
-      const urls: string[] = [];
-      for (const file of Array.from(files).slice(0, 6)) {
-        const asset = await uploadMediaAsset(file, {
-          label: editingProduct.name || file.name,
-          category: 'product',
-          brand: editingProduct.brand,
-        });
-        urls.push(asset.url);
-      }
-      setEditingProduct((prev) =>
-        prev ? { ...prev, images: [...prev.images, ...urls].slice(0, 10) } : prev
-      );
-      notify(`${urls.length} photo(s) uploaded to media library.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Photo upload failed.');
-    } finally {
-      setUploadingPhoto(false);
+    if (!files || files.length === 0 || !editingProduct) return;
+    if (uploadingRef.current) return;
+
+    const currentSnapshot = editingProduct;
+    const availableSlots = Math.max(0, 10 - currentSnapshot.images.length);
+    if (availableSlots <= 0) {
+      setUploadError('Maximum of 10 photos reached for this product. Remove a photo to upload another.');
+      return;
     }
+
+    const candidates = Array.from(files);
+    const uniqueBatch: File[] = [];
+    const skippedDuplicates: string[] = [];
+    const seenInBatch = new Set<string>();
+
+    for (const file of candidates) {
+      const fingerprint = `${file.name}:${file.size}:${file.lastModified}`;
+      if (seenInBatch.has(fingerprint) || uploadedFingerprintsRef.current.has(fingerprint)) {
+        skippedDuplicates.push(file.name);
+        continue;
+      }
+      seenInBatch.add(fingerprint);
+      uniqueBatch.push(file);
+    }
+
+    if (uniqueBatch.length === 0) {
+      setUploadSuccess(null);
+      setUploadError(
+        skippedDuplicates.length > 0
+          ? `Already uploaded in this session: ${skippedDuplicates.join(', ')}.`
+          : 'No new photos selected.'
+      );
+      return;
+    }
+
+    const batch = uniqueBatch.slice(0, availableSlots);
+    uploadingRef.current = true;
+    setUploadingPhoto(true);
+    setUploadError(null);
+    setUploadSuccess(null);
+    setError(null);
+
+    let runningImages = [...currentSnapshot.images];
+    let uploadedCount = 0;
+    const failedMessages: string[] = [];
+
+    try {
+      for (let i = 0; i < batch.length; i++) {
+        const file = batch[i];
+        const fingerprint = `${file.name}:${file.size}:${file.lastModified}`;
+        setUploadProgress(`Uploading ${i + 1} of ${batch.length}: ${file.name}...`);
+        try {
+          const asset = await uploadMediaAsset(file, {
+            label: currentSnapshot.name || file.name,
+            category: 'product',
+            brand: currentSnapshot.brand,
+          });
+          if (!runningImages.includes(asset.url)) {
+            runningImages = [...runningImages, asset.url].slice(0, 10);
+          }
+          uploadedFingerprintsRef.current.set(fingerprint, asset.url);
+          setEditingProduct((prev) =>
+            prev ? { ...prev, images: runningImages } : prev
+          );
+
+          // Persist immediately for existing products so refreshes never lose uploaded photos.
+          if (!isNewProduct && currentSnapshot.id) {
+            setUploadProgress(`Saving photo ${i + 1} of ${batch.length} to product...`);
+            await updateProductImages(
+              { ...currentSnapshot, images: runningImages },
+              runningImages
+            );
+          }
+          uploadedCount += 1;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Upload failed.';
+          failedMessages.push(`${file.name}: ${msg}`);
+        }
+      }
+
+      if (uploadedCount > 0) {
+        const successText =
+          !isNewProduct && currentSnapshot.id
+            ? `${uploadedCount} photo(s) uploaded and saved permanently to this product.`
+            : `${uploadedCount} photo(s) uploaded. Click "Save Product" to publish this product.`;
+        setUploadSuccess(successText);
+        notify(successText);
+      }
+
+      const warnings: string[] = [];
+      if (skippedDuplicates.length > 0) {
+        warnings.push(`Skipped duplicate(s): ${skippedDuplicates.join(', ')}.`);
+      }
+      if (uniqueBatch.length > availableSlots) {
+        warnings.push(`Only ${availableSlots} slot(s) left (max 10 photos per product).`);
+      }
+      if (failedMessages.length > 0 || warnings.length > 0) {
+        const combined = [...failedMessages, ...warnings].join(' ');
+        setUploadError(combined);
+        if (failedMessages.length > 0) setError(combined);
+      }
+    } finally {
+      uploadingRef.current = false;
+      setUploadingPhoto(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleRemoveProductPhoto = async (idx: number) => {
+    if (!editingProduct || removingPhotoIdx !== null || uploadingRef.current) return;
+    const removedUrl = editingProduct.images[idx];
+    const nextImages = editingProduct.images.filter((_, i) => i !== idx);
+    setUploadError(null);
+    setUploadSuccess(null);
+
+    if (removedUrl) {
+      for (const [fp, url] of uploadedFingerprintsRef.current.entries()) {
+        if (url === removedUrl) uploadedFingerprintsRef.current.delete(fp);
+      }
+    }
+
+    if (!isNewProduct && editingProduct.id) {
+      setRemovingPhotoIdx(idx);
+      try {
+        await updateProductImages(
+          { ...editingProduct, images: nextImages },
+          nextImages
+        );
+        setEditingProduct((prev) => (prev ? { ...prev, images: nextImages } : prev));
+        setUploadSuccess('Photo removed and product updated.');
+        notify('Product photo removed.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not remove photo.';
+        setUploadError(msg);
+        setError(msg);
+      } finally {
+        setRemovingPhotoIdx(null);
+      }
+      return;
+    }
+
+    setEditingProduct((prev) => (prev ? { ...prev, images: nextImages } : prev));
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProduct) return;
+    if (!editingProduct || uploadingRef.current) return;
     setBusy(true);
+    setUploadError(null);
     setError(null);
     try {
       const parsedSizes = sizesInput.split(',').map((s) => s.trim()).filter(Boolean);
@@ -159,10 +304,12 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
         },
         isNewProduct
       );
-      setEditingProduct(null);
+      handleCloseProductModal();
       notify(isNewProduct ? 'Product added to store.' : 'Product updated.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save product.');
+      const msg = err instanceof Error ? err.message : 'Could not save product.';
+      setUploadError(msg);
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -505,7 +652,7 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
               <h2 className="font-luxury text-2xl text-white">
                 {isNewProduct ? 'Add New Product' : 'Edit Product'}
               </h2>
-              <button type="button" onClick={() => setEditingProduct(null)} className="text-zinc-400 hover:text-white">
+              <button type="button" onClick={handleCloseProductModal} className="text-zinc-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -514,21 +661,57 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
               <div className="p-4 border border-dashed border-white/20 bg-[#08080b] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-white">
-                    Product Photos
+                    Product Photos ({editingProduct.images.length}/10)
                   </span>
-                  <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-zinc-200 text-black text-xs font-bold uppercase tracking-wider">
-                    <ImagePlus className="w-3.5 h-3.5" />
+                  <label
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+                      uploadingPhoto || editingProduct.images.length >= 10
+                        ? 'bg-zinc-600 text-zinc-200 cursor-not-allowed'
+                        : 'cursor-pointer bg-white hover:bg-zinc-200 text-black'
+                    }`}
+                  >
+                    {uploadingPhoto ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5" />
+                    )}
                     <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photos'}</span>
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
                       multiple
-                      disabled={uploadingPhoto}
-                      onChange={(e) => void handleUploadProductFiles(e.target.files)}
+                      disabled={uploadingPhoto || editingProduct.images.length >= 10}
+                      onChange={(e) => {
+                        const selected = e.target.files;
+                        void handleUploadProductFiles(selected).finally(() => {
+                          e.target.value = '';
+                        });
+                      }}
                       className="hidden"
                     />
                   </label>
                 </div>
+
+                {uploadProgress && (
+                  <div className="p-2.5 border border-[#c9a24d]/40 bg-[#c9a24d]/10 text-[#f4d68c] text-xs flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                    <span className="truncate">{uploadProgress}</span>
+                  </div>
+                )}
+
+                {uploadSuccess && (
+                  <div className="p-2.5 border border-emerald-700/60 bg-emerald-950/40 text-emerald-200 text-xs flex items-center gap-2">
+                    <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                    <span>{uploadSuccess}</span>
+                  </div>
+                )}
+
+                {uploadError && (
+                  <div className="p-2.5 border border-red-800/70 bg-red-950/40 text-red-200 text-xs flex items-start gap-2">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-red-400 mt-0.5" />
+                    <span className="break-words">{uploadError}</span>
+                  </div>
+                )}
 
                 <div className="flex gap-2">
                   <input
@@ -540,11 +723,35 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
                   />
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={uploadingPhoto}
+                    onClick={async () => {
                       const trimmed = imageUrlInput.trim();
-                      if (!trimmed) return;
-                      setEditingProduct((p) => (p ? { ...p, images: [...p.images, trimmed].slice(0, 10) } : p));
+                      if (!trimmed || !editingProduct) return;
+                      if (editingProduct.images.includes(trimmed)) {
+                        setUploadError('This image URL is already added to this product.');
+                        return;
+                      }
+                      if (editingProduct.images.length >= 10) {
+                        setUploadError('Maximum of 10 photos reached for this product.');
+                        return;
+                      }
+                      const nextImages = [...editingProduct.images, trimmed].slice(0, 10);
+                      setUploadError(null);
+                      setEditingProduct((p) => (p ? { ...p, images: nextImages } : p));
                       setImageUrlInput('');
+                      if (!isNewProduct && editingProduct.id) {
+                        try {
+                          await updateProductImages(
+                            { ...editingProduct, images: nextImages },
+                            nextImages
+                          );
+                          setUploadSuccess('Image URL saved permanently to this product.');
+                        } catch (err) {
+                          const msg = err instanceof Error ? err.message : 'Could not save image URL.';
+                          setUploadError(msg);
+                          setError(msg);
+                        }
+                      }
                     }}
                     className={ADMIN_SECONDARY_BTN}
                   >
@@ -555,18 +762,25 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
                 {editingProduct.images.length > 0 && (
                   <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                     {editingProduct.images.map((url, idx) => (
-                      <div key={idx} className="relative aspect-square border border-white/15 overflow-hidden">
-                        <img src={url} alt="" className="w-full h-full object-cover" />
+                      <div key={`${url}-${idx}`} className="relative aspect-square border border-white/15 overflow-hidden bg-black">
+                        <img
+                          src={resolveAssetUrl(url)}
+                          alt={`Product photo ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
                         <button
                           type="button"
-                          onClick={() =>
-                            setEditingProduct((p) =>
-                              p ? { ...p, images: p.images.filter((_, i) => i !== idx) } : p
-                            )
-                          }
-                          className="absolute top-1 right-1 p-0.5 bg-black/80 text-white hover:text-red-400"
+                          disabled={removingPhotoIdx !== null || uploadingPhoto}
+                          aria-label={`Remove photo ${idx + 1}`}
+                          onClick={() => void handleRemoveProductPhoto(idx)}
+                          className="absolute top-1 right-1 p-0.5 bg-black/80 text-white hover:text-red-400 disabled:opacity-50"
                         >
-                          <X className="w-3 h-3" />
+                          {removingPhotoIdx === idx ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <X className="w-3 h-3" />
+                          )}
                         </button>
                       </div>
                     ))}
@@ -701,7 +915,7 @@ export function AdminProductsView({ notify, setError }: AdminViewProps) {
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
-                <button type="button" onClick={() => setEditingProduct(null)} className={ADMIN_SECONDARY_BTN}>
+                <button type="button" onClick={handleCloseProductModal} className={ADMIN_SECONDARY_BTN}>
                   Cancel
                 </button>
                 <button type="submit" disabled={busy || uploadingPhoto} className={ADMIN_PRIMARY_BTN}>

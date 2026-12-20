@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ImagePlus, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { MediaAsset } from '../../types/store';
+import { resolveAssetUrl } from '../../utils/assetUrl';
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from './adminTypes';
 
 interface ImageFieldControlProps {
@@ -30,7 +31,7 @@ export function ImageFieldControl({
   const [err, setErr] = useState<string | null>(null);
 
   const handleFile = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || uploading) return;
     setUploading(true);
     setErr(null);
     try {
@@ -69,7 +70,7 @@ export function ImageFieldControl({
         >
           {value ? (
             <img
-              src={value}
+              src={resolveAssetUrl(value)}
               alt={label}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
@@ -88,7 +89,12 @@ export function ImageFieldControl({
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 disabled={uploading}
-                onChange={(e) => void handleFile(e.target.files)}
+                onChange={(e) => {
+                  const selected = e.target.files;
+                  void handleFile(selected).finally(() => {
+                    e.target.value = '';
+                  });
+                }}
                 className="hidden"
               />
             </label>

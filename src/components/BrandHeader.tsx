@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Heart, Menu, Search, ShoppingBag, User, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Heart, Menu, MoreHorizontal, Search, ShoppingBag, User, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ActivePage, BrandId } from '../types/store';
 import { resolveAssetUrl } from '../utils/assetUrl';
@@ -91,11 +91,26 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
     effectiveSiteConfig,
   } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMobileMenuOpen(false);
+    setMoreMenuOpen(false);
   }, [activePage]);
 
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [moreMenuOpen]);
+
+  const isMinimalClothingHeader = mode === 'hellbound' || mode === 'draken';
   const t = HEADER_THEME[mode];
   const brandCfg =
     mode === 'hellbound' || mode === 'glasskin' || mode === 'draken'
@@ -123,7 +138,7 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
     }
   };
 
-  const defaultLinks: { label: string; onClick: () => void; active?: boolean }[] = isBrandMode
+  const defaultLinks: { label: string; onClick: () => void; active?: boolean }[] = isMinimalClothingHeader
     ? [
         {
           label: 'Home',
@@ -132,54 +147,59 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
         {
           label: 'Shop',
           onClick: () =>
-            scrollOrNavigate(
-              mode,
-              mode === 'hellbound'
-                ? 'hb-collection'
-                : mode === 'draken'
-                  ? 'dr-collection'
-                  : 'gk-showcase'
-            ),
-          active: activePage === mode,
+            scrollOrNavigate(mode, mode === 'hellbound' ? 'hb-collection' : 'dr-collection'),
+          active: activePage === mode || activePage === 'product',
         },
         {
-          label: 'Collections',
-          onClick: () =>
-            scrollOrNavigate(
-              mode,
-              mode === 'hellbound'
-                ? 'hb-collection'
-                : mode === 'draken'
-                  ? 'dr-collection'
-                  : 'gk-showcase'
-            ),
-        },
-        {
-          label: 'About Us',
+          label: 'About',
           onClick: () => navigate('about'),
         },
-        {
-          label: 'Community',
-          onClick: () => navigate('community'),
-        },
       ]
-    : navLinks && navLinks.length > 0
-      ? navLinks
-      : [
-          { label: 'Home', onClick: () => navigate('landing') },
-          { label: 'Hell Bound', onClick: () => navigate('hellbound') },
-          { label: 'Glasskin', onClick: () => navigate('glasskin') },
-          { label: 'Draken', onClick: () => navigate('draken') },
-          { label: 'About Us', onClick: () => navigate('about'), active: activePage === 'about' },
-          { label: 'Community', onClick: () => navigate('community'), active: activePage === 'community' },
-        ];
+    : mode === 'glasskin'
+      ? [
+          {
+            label: 'Home',
+            onClick: () => navigate('landing'),
+          },
+          {
+            label: 'Shop',
+            onClick: () => scrollOrNavigate('glasskin', 'gk-showcase'),
+            active: activePage === 'glasskin',
+          },
+          {
+            label: 'Collections',
+            onClick: () => scrollOrNavigate('glasskin', 'gk-showcase'),
+          },
+          {
+            label: 'About Us',
+            onClick: () => navigate('about'),
+          },
+          {
+            label: 'Community',
+            onClick: () => navigate('community'),
+          },
+        ]
+      : navLinks && navLinks.length > 0
+        ? navLinks
+        : [
+            { label: 'Home', onClick: () => navigate('landing') },
+            { label: 'Hell Bound', onClick: () => navigate('hellbound') },
+            { label: 'Glasskin', onClick: () => navigate('glasskin') },
+            { label: 'Draken', onClick: () => navigate('draken') },
+            { label: 'About Us', onClick: () => navigate('about'), active: activePage === 'about' },
+            { label: 'Community', onClick: () => navigate('community'), active: activePage === 'community' },
+          ];
 
   return (
     <header className={`sticky top-0 z-40 border-b backdrop-blur-md ${t.wrapper}`}>
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
+      <div
+        className={`max-w-[1440px] mx-auto px-4 sm:px-8 ${
+          isMinimalClothingHeader ? 'h-14' : 'h-16'
+        } flex items-center justify-between gap-6`}
+      >
         {/* Zone 1: Brand Logo & Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
-          {mode !== 'admin' && (
+        <div className="flex items-center gap-2.5 shrink-0">
+          {mode !== 'admin' && !isMinimalClothingHeader && (
             <button
               type="button"
               onClick={() => navigate('landing')}
@@ -197,14 +217,20 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
                 (mode === 'community' ? 'landing' : mode) as ActivePage
               )
             }
-            className={`inline-flex items-center gap-2.5 ${t.titleFont} whitespace-nowrap shrink-0`}
+            className={`inline-flex items-center gap-2 ${
+              isMinimalClothingHeader
+                ? mode === 'hellbound'
+                  ? 'font-biker tracking-[0.14em] uppercase text-lg sm:text-xl font-extrabold text-white'
+                  : 'font-luxury tracking-[0.14em] uppercase text-lg sm:text-xl font-semibold text-[#f3ebd7]'
+                : t.titleFont
+            } whitespace-nowrap shrink-0`}
           >
             {brandCfg?.logoUrl && (
               <img
                 src={resolveAssetUrl(brandCfg.logoUrl)}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="h-7 w-auto max-w-[110px] object-contain"
+                className={`${isMinimalClothingHeader ? 'h-6 max-w-[92px]' : 'h-7 max-w-[110px]'} w-auto object-contain`}
               />
             )}
             <span>{displayTitle}</span>
@@ -227,19 +253,21 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
           ))}
         </nav>
 
-        {/* Zone 3: Search, Account, Bag */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search store"
-            title="Search"
-            className={`p-2 transition-colors ${t.link}`}
-          >
-            <Search className="w-4 h-4" />
-          </button>
+        {/* Zone 3: Search, Account, Cart & Secondary Menu */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {!isMinimalClothingHeader && (
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search store"
+              title="Search"
+              className={`p-2 transition-colors ${t.link}`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          )}
 
-          {mode !== 'admin' && (
+          {mode !== 'admin' && !isMinimalClothingHeader && (
             <button
               type="button"
               onClick={() => setWishlistOpen(true)}
@@ -261,7 +289,7 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
             onClick={() => setAccountOpen(true)}
             aria-label="Account"
             title={user ? user.displayName || user.email || 'Account' : 'Account'}
-            className={`p-2 transition-colors ${t.link}`}
+            className={`inline-flex items-center gap-1.5 p-2 transition-colors ${t.link}`}
           >
             {user?.photoURL ? (
               <img
@@ -273,16 +301,88 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
             ) : (
               <User className="w-4 h-4" />
             )}
+            {isMinimalClothingHeader && (
+              <span className="hidden md:inline text-[11px] uppercase tracking-[0.14em] whitespace-nowrap">
+                Account
+              </span>
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 transition-colors whitespace-nowrap shrink-0 ${t.cta}`}
+            className={`inline-flex items-center gap-1.5 ${
+              isMinimalClothingHeader ? 'px-3 sm:px-3.5 py-1.5' : 'px-3.5 sm:px-4 py-2'
+            } transition-colors whitespace-nowrap shrink-0 ${t.cta}`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
-            <span className="tabular-nums">Bag ({cartCount})</span>
+            <span className="tabular-nums">
+              {isMinimalClothingHeader ? `Cart (${cartCount})` : `Bag (${cartCount})`}
+            </span>
           </button>
+
+          {isMinimalClothingHeader && (
+            <div ref={moreMenuRef} className="hidden lg:block relative">
+              <button
+                type="button"
+                aria-label="More options"
+                aria-expanded={moreMenuOpen}
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                className={`p-2 transition-colors ${t.link}`}
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+              {moreMenuOpen && (
+                <div
+                  className={`absolute right-0 mt-2 w-48 border shadow-2xl py-1.5 z-50 ${t.mobileBg}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setSearchOpen(true);
+                    }}
+                    className="w-full px-4 py-2 text-left text-[11px] uppercase tracking-[0.16em] opacity-85 hover:opacity-100 hover:bg-white/5 flex items-center gap-2.5"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>Search</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setWishlistOpen(true);
+                    }}
+                    className="w-full px-4 py-2 text-left text-[11px] uppercase tracking-[0.16em] opacity-85 hover:opacity-100 hover:bg-white/5 flex items-center gap-2.5"
+                  >
+                    <Heart className={`w-3.5 h-3.5 ${wishlistIds.length > 0 ? 'fill-current' : ''}`} />
+                    <span className="tabular-nums">Wishlist ({wishlistIds.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      navigate('community');
+                    }}
+                    className="w-full px-4 py-2 text-left text-[11px] uppercase tracking-[0.16em] opacity-85 hover:opacity-100 hover:bg-white/5"
+                  >
+                    Community
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      navigate('landing');
+                    }}
+                    className="w-full px-4 py-2 text-left text-[11px] uppercase tracking-[0.16em] opacity-85 hover:opacity-100 hover:bg-white/5 border-t border-white/10 mt-1 pt-2.5 flex items-center gap-2"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>All Three Stores</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             type="button"
@@ -311,6 +411,30 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
               {item.label}
             </button>
           ))}
+          {isMinimalClothingHeader && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setSearchOpen(true);
+                }}
+                className="block w-full text-left py-2.5 text-xs uppercase tracking-[0.18em] opacity-85 hover:opacity-100 border-t border-current/10 mt-2 pt-3"
+              >
+                Search
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('community');
+                }}
+                className="block w-full text-left py-2.5 text-xs uppercase tracking-[0.18em] opacity-85 hover:opacity-100"
+              >
+                Community
+              </button>
+            </>
+          )}
           {mode !== 'admin' && (
             <button
               type="button"
@@ -318,9 +442,23 @@ export function BrandHeader({ mode, navLinks }: BrandHeaderProps) {
                 setMobileMenuOpen(false);
                 setWishlistOpen(true);
               }}
-              className="block w-full text-left py-2.5 text-xs uppercase tracking-[0.18em] opacity-85 hover:opacity-100 border-t border-current/10 mt-2 pt-3"
+              className={`block w-full text-left py-2.5 text-xs uppercase tracking-[0.18em] opacity-85 hover:opacity-100 ${
+                isMinimalClothingHeader ? '' : 'border-t border-current/10 mt-2 pt-3'
+              }`}
             >
               Wishlist ({wishlistIds.length})
+            </button>
+          )}
+          {isMinimalClothingHeader && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                navigate('landing');
+              }}
+              className="block w-full text-left py-2.5 text-xs uppercase tracking-[0.18em] opacity-70 hover:opacity-100 border-t border-current/10 mt-2 pt-3"
+            >
+              All Three Stores
             </button>
           )}
         </div>

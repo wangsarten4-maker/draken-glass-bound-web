@@ -1,9 +1,7 @@
 import { useMemo, useState } from 'react';
-import { DESIGN_CATEGORIES } from '../data/designCollections';
 import { useStore } from '../context/StoreContext';
-import { EXACT_CLOTHING_COLORS, getOrderedUnifiedDesigns } from '../utils/designAdapter';
 import { BrandHeader } from './BrandHeader';
-import { DesignCollectionCard } from './DesignCollectionCard';
+import { ClothingProductCard } from './ClothingProductCard';
 import { SakuraPetals } from './SakuraPetals';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
@@ -37,38 +35,24 @@ const MYTH_CHRONICLES = [
 ];
 
 export function DrakenStore() {
-  const { navigate, mockupTemplates, designCollections, effectiveSiteConfig, lookbook } = useStore();
+  const { navigate, products, effectiveSiteConfig, lookbook } = useStore();
   const brandCfg = effectiveSiteConfig.brands.draken;
-  const navLabels = effectiveSiteConfig.navLabels;
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
-  const activeTemplates = useMemo(() => {
-    return mockupTemplates.filter((t) =>
-      t.active && ['hoodie', 'tshirt', 'longsleeve'].includes(t.silhouette)
-    );
-  }, [mockupTemplates]);
-
-  const startingPriceNpr = useMemo(() => {
-    if (activeTemplates.length === 0) return 1999;
-    return Math.min(...activeTemplates.map((t) => t.priceNpr));
-  }, [activeTemplates]);
-
-  const orderedDesigns = useMemo(
-    () => getOrderedUnifiedDesigns(designCollections, 'draken'),
-    [designCollections]
+  const brandProducts = useMemo(
+    () => products.filter((p) => p.brand === 'draken'),
+    [products]
   );
 
-  const categories = useMemo(() => {
-    const extras = orderedDesigns
-      .map((d) => d.category)
-      .filter((c) => !DESIGN_CATEGORIES.includes(c as (typeof DESIGN_CATEGORIES)[number]));
-    return [...DESIGN_CATEGORIES, ...Array.from(new Set(extras))];
-  }, [orderedDesigns]);
+  const productCategories = useMemo(() => {
+    const cats = Array.from(new Set(brandProducts.map((p) => p.category).filter(Boolean)));
+    return ['All', ...cats];
+  }, [brandProducts]);
 
-  const filteredDesigns = useMemo(() => {
-    if (selectedCategory === 'All') return orderedDesigns;
-    return orderedDesigns.filter((d) => d.category === selectedCategory);
-  }, [orderedDesigns, selectedCategory]);
+  const filteredProducts = useMemo(() => {
+    if (selectedCategory === 'All') return brandProducts;
+    return brandProducts.filter((p) => p.category === selectedCategory);
+  }, [brandProducts, selectedCategory]);
 
   const showLookbook = useMemo(() => {
     const section = effectiveSiteConfig.homepageSections.find((s) => s.id === 'lookbook');
@@ -86,89 +70,50 @@ export function DrakenStore() {
     return raw;
   }, [brandCfg.heroImage]);
 
-  const scrollToSection = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   return (
     <div className="min-h-screen bg-[#090608] text-[#efe5d0] flex flex-col relative overflow-x-clip">
-      <BrandHeader
-        mode="draken"
-        navLinks={[
-          { label: 'Home', onClick: () => navigate('landing') },
-          { label: 'Shop', onClick: () => scrollToSection('dr-collection'), active: true },
-          { label: 'Collections', onClick: () => scrollToSection('dr-chronicles') },
-          { label: navLabels.about || 'About Us', onClick: () => navigate('about') },
-          { label: 'Community', onClick: () => navigate('community') },
-        ]}
-      />
+      <BrandHeader mode="draken" />
 
-      {/* Full-Width Japanese Luxury Streetwear Hero with Red Moon, Cedar Temple & Drifting Sakura */}
-      <section className="relative w-full min-h-[560px] lg:min-h-[680px] flex items-end lg:items-center overflow-hidden border-b border-[#c9a24d]/25 bg-[#090608]">
+      {/* Compact Japanese Luxury Editorial Header Strip with Subtle Sakura (products remain immediately visible) */}
+      <section className="relative w-full overflow-hidden border-b border-[#c9a24d]/20 bg-[#090608]">
         <img
           src={resolveAssetUrl(heroImageUrl)}
-          alt={`${brandCfg.name} red moon Japanese temple courtyard with sakura blossoms`}
+          alt=""
+          aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-30"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0d0508]/94 via-[#16080c]/64 to-[#090608]/25" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#090608] via-transparent to-[#16080c]/30" />
-
-        {/* Subtle drifting sakura petals */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0d0508]/95 via-[#14070b]/82 to-[#090608]/68" />
         <SakuraPetals />
 
-        <div className="relative z-10 w-full max-w-[1360px] mx-auto px-5 sm:px-10 py-16 lg:py-24">
-          <div className="max-w-xl space-y-6">
-            <p className="text-[11px] uppercase tracking-[0.28em] text-[#e3c06e] font-semibold">
-              {brandCfg.heroKicker || 'Japanese Luxury Streetwear · Kyoto Inspired'}
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <p className="text-[11px] uppercase tracking-[0.26em] text-[#e3c06e] font-medium">
+              {brandCfg.heroKicker || 'Japanese Luxury Editorial · Kyoto Inspired'}
             </p>
-            <h1 className="font-luxury text-5xl sm:text-6xl xl:text-7xl font-semibold text-[#f7f0de] leading-[1.02] text-balance">
-              {brandCfg.heroHeadline}
+            <h1 className="font-luxury text-3xl sm:text-4xl font-semibold text-[#f7f0de] leading-tight text-balance">
+              {brandCfg.name}
             </h1>
-            <p className="text-sm sm:text-base text-[#d2c5b0] max-w-lg leading-relaxed">
-              {brandCfg.description}
+            <p className="text-xs sm:text-sm text-[#d2c5b0] leading-relaxed">
+              {brandCfg.tagline || 'Heavyweight silhouettes drawn from dragons, tigers, samurai, and traditional Japanese legends.'}
             </p>
-            <div className="flex flex-wrap items-center gap-4 pt-2">
-              <button
-                type="button"
-                onClick={() => scrollToSection('dr-collection')}
-                className="px-7 py-3.5 bg-[#c9a24d] hover:bg-[#dab560] text-[#090608] text-xs font-bold uppercase tracking-[0.18em] transition-colors whitespace-nowrap shrink-0"
-              >
-                {brandCfg.heroPrimaryCta || 'Explore Collection'}
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollToSection('dr-chronicles')}
-                className="px-6 py-3.5 border border-[#c9a24d]/45 hover:border-[#c9a24d] bg-[#16080c]/55 backdrop-blur-sm text-[#f3ebd7] text-xs uppercase tracking-[0.18em] transition-colors whitespace-nowrap shrink-0"
-              >
-                {brandCfg.heroSecondaryCta || 'Read the Legends'}
-              </button>
-            </div>
-            <div className="pt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] uppercase tracking-[0.2em] text-[#c7b392]">
-              <span>Hoodie · T-Shirt · Long Sleeve</span>
-              <span aria-hidden="true" className="text-[#c9a24d]">·</span>
-              <span>Black · White · Grey</span>
-              <span aria-hidden="true" className="text-[#c9a24d]">·</span>
-              <span>L · XL · XXL</span>
-            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => document.getElementById('dr-chronicles')?.scrollIntoView({ behavior: 'smooth' })}
+            className="self-start sm:self-end text-xs uppercase tracking-[0.16em] text-[#c9a24d] hover:text-[#f0d39a] transition-colors whitespace-nowrap shrink-0 pb-0.5 border-b border-[#c9a24d]/40"
+          >
+            Our Story
+          </button>
         </div>
       </section>
 
-      {/* Unified Design-Based Clothing Collection */}
-      <section id="dr-collection" className="relative max-w-[1360px] w-full mx-auto px-5 sm:px-10 py-16 sm:py-24 space-y-10">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#c9a24d]/20 pb-6">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.26em] text-[#c9a24d]">
-              Scroll I · Archive
-            </p>
-            <h2 className="mt-1.5 font-luxury text-3xl sm:text-5xl font-medium text-[#f5eedc]">
-              Design Collection
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            {categories.map((cat) => (
+      {/* Primary Content: Actual Clothing Products */}
+      <main id="dr-collection" className="relative max-w-[1440px] w-full mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-8 flex-1">
+        {productCategories.length > 2 && (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[#c9a24d]/20 pb-3">
+            {productCategories.map((cat) => (
               <button
                 key={cat}
                 type="button"
@@ -183,26 +128,36 @@ export function DrakenStore() {
               </button>
             ))}
           </div>
-        </div>
+        )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-14">
-          {filteredDesigns.map((design) => (
-            <DesignCollectionCard
-              key={design.id}
-              design={design}
-              theme="draken"
-              startingPriceNpr={startingPriceNpr}
-              cutCount={3}
-              colorCount={EXACT_CLOTHING_COLORS.length}
-              onSelect={(designId) => navigate('design', designId)}
-            />
-          ))}
-        </div>
-      </section>
+        {filteredProducts.length === 0 ? (
+          <div className="border border-[#c9a24d]/20 bg-[#12080b] py-16 px-6 text-center space-y-3">
+            <p className="font-luxury text-2xl text-[#f5eedc]">No products in this category yet</p>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('All')}
+              className="text-xs uppercase tracking-[0.16em] text-[#c9a24d] underline underline-offset-4"
+            >
+              Show all products
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+            {filteredProducts.map((product) => (
+              <ClothingProductCard
+                key={product.id}
+                product={product}
+                theme="draken"
+                onViewProduct={(productId) => navigate('product', productId)}
+              />
+            ))}
+          </div>
+        )}
+      </main>
 
-      {/* Storytelling Behind Each Collection */}
+      {/* Storytelling Behind the Brand */}
       <section id="dr-chronicles" className="border-t border-[#c9a24d]/20 bg-gradient-to-b from-[#12080b] to-[#090608]">
-        <div className="max-w-[1360px] mx-auto px-5 sm:px-10 py-16 sm:py-20 space-y-12">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 sm:py-16 space-y-12">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-5 aspect-[4/3] border border-[#c9a24d]/25 overflow-hidden bg-black">
               <img
@@ -212,11 +167,11 @@ export function DrakenStore() {
                 className="w-full h-full object-cover"
               />
             </div>
-            <div className="lg:col-span-7 space-y-5">
+            <div className="lg:col-span-7 space-y-4">
               <p className="text-[11px] uppercase tracking-[0.26em] text-[#c9a24d]">
                 {brandCfg.manifestoKicker}
               </p>
-              <h2 className="font-luxury text-3xl sm:text-5xl text-[#f5eedc] leading-tight text-balance">
+              <h2 className="font-luxury text-3xl sm:text-4xl text-[#f5eedc] leading-tight text-balance">
                 {brandCfg.manifestoHeadline}
               </h2>
               <p className="text-sm sm:text-base text-[#cbbda7] leading-relaxed max-w-2xl">
@@ -243,7 +198,7 @@ export function DrakenStore() {
       {/* Optional Editorial Lookbook Gallery */}
       {showLookbook && brandLookbook.length > 0 && (
         <section className="border-t border-[#c9a24d]/20 bg-[#090608]">
-          <div className="max-w-[1360px] mx-auto px-5 sm:px-10 py-16 space-y-8">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 space-y-8">
             <div className="border-b border-[#c9a24d]/20 pb-4">
               <p className="text-[11px] uppercase tracking-[0.26em] text-[#c9a24d]">Archive Gallery</p>
               <h2 className="mt-1 font-luxury text-3xl sm:text-4xl font-semibold text-[#f5eedc]">
@@ -274,7 +229,7 @@ export function DrakenStore() {
 
       {/* Dedicated Draken Footer */}
       <footer className="border-t border-[#c9a24d]/20 bg-[#070506] mt-auto">
-        <div className="max-w-[1360px] mx-auto px-5 sm:px-10 py-10 flex flex-col md:flex-row justify-between gap-6 text-xs text-[#b5a48f]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-10 flex flex-col md:flex-row justify-between gap-6 text-xs text-[#b5a48f]">
           <div className="space-y-1.5">
             <p className="font-luxury text-2xl uppercase tracking-[0.12em] text-[#f5eedc]">
               {brandCfg.name}
